@@ -325,7 +325,10 @@ function Formulario({
             type="radio"
             name={`privilegio-${cuenta?.id ?? "nueva"}`}
             checked={privilegio === "ADMINISTRADOR"}
-            onChange={() => setPrivilegio("ADMINISTRADOR")}
+            onChange={() => {
+              setPrivilegio("ADMINISTRADOR")
+              setVisibilidad("SOLO_ADMIN")
+            }}
           />
           Administrador (puede instalar y cambiar cosas del sistema)
         </label>
@@ -383,17 +386,15 @@ function Formulario({
           <input
             type="radio"
             name={`visibilidad-${cuenta?.id ?? "nueva"}`}
+            disabled={privilegio === "ADMINISTRADOR"}
             checked={visibilidad === "PUBLICA"}
             onChange={() => setVisibilidad("PUBLICA")}
           />
           Cualquier docente que la necesite
         </label>
-        {/* Es independiente del privilegio a propósito: puede haber una cuenta
-            de administrador que todo el mundo usa, y una común que solo
-            administración debe abrir. */}
         <p className="text-muted-foreground text-xs">
-          Esto no depende de si la cuenta es de administrador: una cuenta de administrador
-          puede ser de uso común, y una cuenta común puede ser reservada.
+          Las contraseñas de cuentas administrativas sólo pueden verlas los
+          administradores.
         </p>
       </fieldset>
 

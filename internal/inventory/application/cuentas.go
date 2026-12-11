@@ -42,10 +42,8 @@ type CuentaVisible struct {
 	HayPasswordParaVer bool
 }
 
-// puedeRevelar es la regla, en un solo lugar: la contraseña de una cuenta
-// PUBLICA la ve cualquiera con sesión, y la de una SOLO_ADMIN únicamente un
-// ADMIN. El privilegio de la cuenta no entra en la cuenta: una cuenta de
-// administrador puede ser pública y una común puede ser reservada.
+// Las cuentas privilegiadas nunca conceden revelación general, incluso
+// cuando una fila antigua todavía esté marcada como PUBLICA.
 func puedeRevelar(c *domain.CuentaDeEquipo, esAdmin bool) bool {
 	return esAdmin || c.PuedeVerlaCualquiera()
 }

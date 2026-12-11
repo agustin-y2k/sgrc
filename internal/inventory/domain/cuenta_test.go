@@ -150,29 +150,23 @@ func TestPasswordDeCuentaValida(t *testing.T) {
 // El caso que motiva que sean dos campos: una cuenta de administrador que
 // todo el mundo usa, y una cuenta común que solo administración debe abrir.
 // Deducir una de la otra se equivocaría en los dos sentidos.
-func TestVisibilidad_EsIndependienteDelPrivilegio(t *testing.T) {
-	adminPublica := datosValidos()
-	adminPublica.Privilegio = PrivilegioAdministrador
-	adminPublica.Visibilidad = VisibilidadPublica
-
-	comunReservada := datosValidos()
-	comunReservada.Privilegio = PrivilegioComun
-	comunReservada.Visibilidad = VisibilidadSoloAdmin
-
-	a, err := NuevaCuentaDeEquipo("c1", "eq1", adminPublica, "cifrado", time.Now())
-	if err != nil {
-		t.Fatalf("no debería fallar: %v", err)
+func TestCuentaPrivilegiada_NoPuedeSerPublica(t *testing.T) {
+	datos := datosValidos()
+	datos.Privilegio = PrivilegioAdministrador
+	datos.Visibilidad = VisibilidadPublica
+	if _, err := NuevaCuentaDeEquipo("c1", "eq1", datos, "cifrado", time.Now()); !errors.Is(err, ErrCuentaPrivilegiadaPublica) {
+		t.Fatalf("se esperaba rechazo de la credencial privilegiada pública: %v", err)
 	}
-	b, err := NuevaCuentaDeEquipo("c2", "eq1", comunReservada, "cifrado", time.Now())
-	if err != nil {
-		t.Fatalf("no debería fallar: %v", err)
+	// Defensa sobre una fila antigua que todavía no pasó por la migración.
+	vieja := &CuentaDeEquipo{Privilegio: PrivilegioAdministrador, Visibilidad: VisibilidadPublica}
+	if vieja.PuedeVerlaCualquiera() {
+		t.Fatal("una cuenta administrativa no puede revelar su secreto a docentes")
 	}
-
-	if !a.PuedeVerlaCualquiera() {
-		t.Error("una cuenta de administrador marcada PUBLICA la ve cualquiera")
-	}
-	if b.PuedeVerlaCualquiera() {
-		t.Error("una cuenta común marcada SOLO_ADMIN no la ve cualquiera")
+	datos.Privilegio = PrivilegioComun
+	datos.Visibilidad = VisibilidadSoloAdmin
+	comun, err := NuevaCuentaDeEquipo("c2", "eq1", datos, "cifrado", time.Now())
+	if err != nil || comun.PuedeVerlaCualquiera() {
+		t.Fatalf("debe conservarse la reserva de cuentas comunes: %v", err)
 	}
 }
 
