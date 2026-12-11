@@ -33,6 +33,17 @@ local-init:
 local: local-init
 	$(LOCAL) up -d --build --wait --wait-timeout 120 postgres sgrc-app frontend
 
+# Preparación y transición explícitas de la copia local.
+.PHONY: local-db-provision local-db-adopt local-migrate local-seed-admin
+local-db-provision: local-init
+	$(LOCAL) run --rm --build db-admin provision
+local-db-adopt: local-init
+	$(LOCAL) run --rm --build db-admin adopt
+local-migrate: local-init
+	$(LOCAL) run --rm --build migrate migrate up
+local-seed-admin: local-init
+	$(LOCAL) run --rm --build bootstrap-admin
+
 local-stop:
 	$(LOCAL) --profile '*' stop
 
@@ -176,30 +187,21 @@ observabilidad:
 observabilidad-stop:
 	docker compose --profile observabilidad stop prometheus grafana dozzle
 
-# ── Esquema de la base ────────────────────────────────────────────────
-#
-# Normalmente no hay nada que correr a mano: sgrc-app aplica las migraciones
-# pendientes cada vez que arranca, con goose, y anota lo aplicado en la tabla
-# goose_db_version (ver cmd/migrate.go). Después de un `make run-prod` la base
-# ya está al día.
-#
-# Estos dos comandos son para mirar y para actuar sin reiniciar la aplicación.
-# Los ejecuta el propio binario adentro del contenedor: la imagen es `scratch`
-# y no tiene psql ni shell, así que `docker compose exec` invoca directamente
-# a /sgrc-app, que sí conoce las variables de conexión del entorno.
+# ── Esquema y roles: operación separada de la API ───────────────────────
+.PHONY: db-provision db-adopt
+# Primera instalación: preparar roles. Existente: backup, db-provision, db-adopt.
+db-provision:
+	docker compose run --rm --build db-admin provision
 
-# Qué migraciones están aplicadas y cuáles faltan.
+# Sólo para una base dedicada al SGRC; transfiere ownership del esquema public.
+db-adopt:
+	docker compose run --rm --build db-admin adopt
+
 migrate-status:
-	@docker compose exec sgrc-app /sgrc-app migrate status
+	docker compose run --rm migrate migrate status
 
-# Aplica las pendientes contra la base en marcha. Sirve para poner al día una
-# instalación sin esperar al próximo reinicio; el arranque hace lo mismo.
-#
-# No hay atajo para revertir: `goose down` sobre el esquema inicial borra las
-# tablas y con ellas los datos. El mismo criterio que con `docker compose
-# down -v`, que tampoco lo tiene.
 migrate:
-	@docker compose exec sgrc-app /sgrc-app migrate up
+	docker compose run --rm --build migrate migrate up
 
 # Abre una consola SQL contra la base, para mirar cuando algo se pone raro.
 #
@@ -255,7 +257,7 @@ backup:
 		temporal=$$(mktemp "$(DIR_BACKUPS)/.backup-sgrc-XXXXXX"); \
 		trap 'rm -f "$$temporal"' 0; trap 'exit 1' 1 2 15; \
 		docker compose exec -T postgres sh -c \
-		'pg_dump -U "$$POSTGRES_USER" "$$POSTGRES_DB"' > "$$temporal"; \
+		'pg_dump --no-owner --no-acl --no-comments -U "$$POSTGRES_USER" "$$POSTGRES_DB"' > "$$temporal"; \
 		if [ ! -s "$$temporal" ]; then echo "El volcado quedó vacío; no se reemplazó el backup anterior." >&2; exit 1; fi; \
 		mv -f "$$temporal" "$$destino"; \
 		printf 'Backup en %s (solo lo podés leer vos: 0600)\n' "$$destino"
@@ -263,13 +265,7 @@ backup:
 # ── Datos iniciales ───────────────────────────────────────────────────
 
 seed-admin:
-	@echo "El primer Admin lo siembra cmd/main.go al arrancar, de forma idempotente:"
-	@echo "si no hay ningún ADMIN en estado APROBADA, deja lista la cuenta de"
-	@echo "SEED_ADMIN_EMAIL con la contraseña del .env (ver cmd/seed_admin.go y"
-	@echo "internal/shared/adminseed)."
-	@echo "No hay script aparte que correr — alcanza con 'make run-prod'."
-	@echo ""
-	@echo "Para datos con los que probar (ciclo, materia, docente, PCs), ver 'make seed-datos'."
+	docker compose run --rm --build bootstrap-admin
 
 # Datos mínimos para poder usar el sistema recién levantado. Solo desarrollo:
 # le pega a la API con el Admin sembrado, así que el backend tiene que estar

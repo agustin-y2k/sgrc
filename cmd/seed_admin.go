@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
+	"os"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -27,35 +31,59 @@ func (r *pgxUsuarioRepo) ExisteAdminActivo(ctx context.Context) (bool, error) {
 	return existe, err
 }
 
-// CrearAdmin siembra —o reactiva— la cuenta administrativa inicial.
-//
-// El ON CONFLICT nombra la EXPRESIÓN del índice y no la columna: la migración
-// 011 quitó `usuario_email_key UNIQUE (email)` por redundante —el índice único
-// sobre lower(email) que existe desde la 001 es estrictamente más fuerte— y
-// desde entonces `ON CONFLICT (email)` no encuentra ningún árbitro y el INSERT
-// muere con 42P10. Eso deja al sistema sin poder crear su primer Admin, o sea
-// sin poder arrancar sobre una base nueva.
+// CrearAdmin sólo admite la creación inicial sobre una base sin usuarios.
+// Recuperar una instalación existente es un procedimiento distinto.
 func (r *pgxUsuarioRepo) CrearAdmin(ctx context.Context, email, passwordHash string) error {
-	tag, err := r.pool.Exec(ctx, `
-		INSERT INTO usuario (nombre, apellido, email, password_hash, rol, estado, fecha_aprobacion)
-		VALUES ('Admin', 'Inicial', $1, $2, 'ADMIN', 'APROBADA', now())
-		ON CONFLICT (lower(email)) DO UPDATE
-		SET rol = 'ADMIN', estado = 'APROBADA', password_hash = EXCLUDED.password_hash,
-		    fecha_aprobacion = now(), debe_cambiar_password = TRUE
-	`, email, passwordHash)
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	// El INSERT y el UPDATE devuelven 1 fila los dos, así que el log tiene que
-	// decir cuál fue: reactivar una cuenta existente pisa su contraseña y no es
-	// algo que deba pasar en silencio.
-	if tag.RowsAffected() > 0 {
-		log.Printf("admin inicial: cuenta %s lista (no había ningún ADMIN en estado APROBADA)", email)
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1397183044)`); err != nil {
+		return err
 	}
+	var usuarios int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM usuario`).Scan(&usuarios); err != nil {
+		return err
+	}
+	if usuarios != 0 {
+		return errors.New("la base ya tiene usuarios: el bootstrap no puede reactivar ni reemplazar cuentas")
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO usuario(nombre,apellido,email,password_hash,rol,estado,fecha_aprobacion) VALUES('Admin','Inicial',$1,$2,'ADMIN','APROBADA',now())`, email, passwordHash); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	log.Print("bootstrap: administrador inicial creado")
 	return nil
 }
 
-// seedAdminSiHaceFalta es el punto de entrada que llama main.go — envuelve
+func ejecutarBootstrap(dsn string) int {
+	ctx, cancelar := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelar()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "no se pudo conectar para crear el administrador inicial")
+		return 1
+	}
+	defer pool.Close()
+	if err := verificarEsquema(ctx, pool); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := verificarRolDeEjecucion(ctx, pool); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := seedAdminSiHaceFalta(ctx, pool, os.Getenv); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// seedAdminSiHaceFalta se ejecuta sólo desde la operación bootstrap — envuelve
 // adminseed.SembrarSiHaceFalta con las piezas concretas (Postgres + argon2id
 // vía internal/shared/security + variables de entorno reales).
 func seedAdminSiHaceFalta(ctx context.Context, pool *pgxpool.Pool, getenv func(string) string) error {

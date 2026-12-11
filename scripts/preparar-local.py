@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 SECRETOS = {
-    "POSTGRES_PASSWORD", "JWT_SECRET", "OUTBOX_SECRET", "CUENTAS_SECRET",
+    "POSTGRES_PASSWORD", "DB_APP_PASSWORD", "DB_MIGRATOR_PASSWORD", "JWT_SECRET", "OUTBOX_SECRET", "CUENTAS_SECRET",
     "SEED_ADMIN_PASSWORD", "ADMIN_AUX_PASSWORD", "DOCENTE_PASSWORD",
     "GRAFANA_PASSWORD",
 }
@@ -55,6 +55,20 @@ def main():
         + "\n".join(compose.splitlines()[inicio_compose:]) + "\n"
     )
     crear_si_falta(raiz / ".env.local", configuracion)
+    # Amplía instalaciones anteriores sin reemplazar ninguna clave existente.
+    destino = raiz / ".env.local"
+    actual = destino.read_text()
+    presentes = {linea.partition("=")[0] for linea in actual.splitlines() if "=" in linea and not linea.startswith("#")}
+    nuevas = [linea for linea in configuracion.splitlines()
+              if "=" in linea and not linea.startswith("#")
+              and linea.partition("=")[0] not in presentes
+              and linea.partition("=")[0].startswith(("DB_", "POSTGRES_SSL", "APP_DATABASE_", "MIGRATION_DATABASE_", "ADMIN_DATABASE_"))]
+    if nuevas:
+        with destino.open("a") as archivo:
+            archivo.write("\n# Roles separados para hardening; secretos anteriores conservados.\n" + "\n".join(nuevas) + "\n")
+        print("Agregadas variables de roles y conexión faltantes (valores privados).")
+    destino.chmod(0o600)
+
     crear_si_falta(raiz / "docker-compose.local.yml", compose_privado)
     print("Configuración lista. Las contraseñas se consultan en .env.local.")
 

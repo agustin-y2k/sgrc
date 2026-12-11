@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { configurarBaseAislada } from "./base-aislada.mjs"
 // Regresión local con imágenes comunes y una base efímera nueva por bloque.
 // No lee configuraciones locales ni utiliza el proyecto Docker habitual.
 import { spawn } from "node:child_process";
@@ -195,10 +196,12 @@ const datos = {
   SMTP_HOST: "",
   GOOGLE_CLIENT_ID: "",
 };
+const baseAislada = configurarBaseAislada(datos, imagenBackend)
 await writeFile(
   archivoCompose,
   JSON.stringify({
     services: {
+          ...baseAislada.pasos,
       postgres: {
         image: "postgres:16-alpine",
         environment: {
@@ -219,8 +222,8 @@ await writeFile(
       },
       "sgrc-app": {
         image: imagenBackend,
-        environment: datos,
-        depends_on: { postgres: { condition: "service_healthy" } },
+        environment: baseAislada.runtime,
+        depends_on: { "bootstrap-admin": { condition: "service_completed_successfully" } },
         healthcheck: {
           test: ["CMD", "/sgrc-app", "healthcheck"],
           interval: "2s",
@@ -329,10 +332,12 @@ async function api(metodo, ruta, cuerpo, token = "") {
     : undefined;
 }
 
+// La fecha de la reserva de prueba pertenece al ciclo que se siembra,
+// también cuando una prueba se ejecuta cerca del cierre del año.
+const fechaEscenario = new Intl.DateTimeFormat("sv-SE", { timeZone: entorno.TZ })
+  .format(new Date(Date.now() + 24 * 60 * 60 * 1000));
+
 async function sembrar(clase) {
-  const formatoFecha = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: entorno.TZ,
-  });
   const { token } = await api("POST", "/api/auth/login", {
     email: adminEmail,
     password: adminPassword,
@@ -368,7 +373,7 @@ async function sembrar(clase) {
   const ciclo = await api(
     "POST",
     "/api/ciclos",
-    { anio: Number(formatoFecha.format(new Date()).slice(0, 4)) },
+    { anio: Number(fechaEscenario.slice(0, 4)) },
     token,
   );
   const curso = await api(
@@ -431,9 +436,7 @@ async function sembrar(clase) {
       email: docenteEmail,
       password: docentePassword,
     });
-    const fecha = formatoFecha.format(
-      new Date(Date.now() + 24 * 60 * 60 * 1000),
-    );
+    const fecha = fechaEscenario;
     await api(
       "POST",
       "/api/reservas",
@@ -485,16 +488,16 @@ try {
       const env = {
         ...entorno,
         PLAYWRIGHT_JSON_OUTPUT_FILE: json,
+        ...(bloque.nombre === "basicos" ? { E2E_FECHA_RESERVA: fechaEscenario } : {}),
         ...(bloque.bandera ? { [bloque.bandera]: "1" } : {}),
       };
       let errorPrueba;
       try {
         await ejecutar(
-          "npm",
+          process.execPath,
           [
-            "run",
-            "e2e",
-            "--",
+            join(raiz, "frontend", "node_modules", "@playwright", "test", "cli.js"),
+            "test",
             ...bloque.archivos.map((nombre) => `e2e/${nombre}.spec.ts`),
             "--workers=1",
             "--reporter=line,json",
