@@ -14,9 +14,9 @@ Plataforma web para inventario de equipos informáticos y reserva vinculada a cu
 
 ---
 
-> **Versión documentada: `v1.22.0`, con migraciones hasta 035.** Una instalación
-> anterior no incorpora estos cambios hasta actualizarla. Ver
-> [actualización y migraciones](docs/11-operacion.md#actualizacion-030-035).
+> **Hardening en desarrollo: migraciones 036–037.** Una instalación existente
+> debe seguir la [transición de roles y sesiones](docs/19-hardening-inmediato.md)
+> antes de iniciar esta versión. La API ya no migra ni crea administradores al arrancar.
 
 ## El problema que resuelve
 
@@ -63,7 +63,7 @@ SGRC resuelve los cuatro: **impide el solapamiento a nivel de base de datos** (n
 | **Reservas sin retiro y equipos sin devolver** | El barrido genera un recordatorio desde una hora antes de la clase. Con el mostrador atendido, libera en silencio los equipos sin entrega al cumplirse el plazo configurado desde el inicio (40 minutos por defecto). En una entrega parcial, el administrador puede liberar el resto con «Es todo lo que se llevó». No hay reclamo al pasar la hora de devolución: después del cierre de jornada se genera un resumen de equipos pendientes, una sola vez por préstamo, y siguen visibles hasta que se reciben. |
 | **Inventario** | Carros, equipos, número de serie, procesador, memoria, software instalado y estado (disponible, en mantenimiento, fuera de servicio). |
 | **Otros equipos** | Lo que se presta y no está en ningún carro: un proyector, cargadores, notebooks sueltas. Se entregan y se reciben en la misma pantalla que las computadoras, y cada uno decide si además se puede reservar con anticipación —un proyector sí, un cargador se pide en el momento—. Lo que es una **computadora** se administra igual que una de carro: ficha técnica, licencias y cuentas de acceso. |
-| **Cuentas de cada equipo** | Con qué usuario se entra a cada máquina, si es local o de un directorio remoto, si tiene privilegios de administrador y cuál es la contraseña. Cada cuenta se marca por separado como visible para cualquier docente o solo para administración, y esa marca **no** se deduce del privilegio: hay cuentas de administrador que usa todo el mundo y cuentas comunes que no. Las contraseñas se guardan cifradas —el volcado de la copia de seguridad no es la lista de contraseñas de la institución—, no viajan en ningún listado, se piden de a una y cada consulta queda auditada. |
+| **Cuentas de cada equipo** | Con qué usuario se entra a cada máquina, si es local o de un directorio remoto, si tiene privilegios de administrador y cuál es la contraseña. Las cuentas administrativas son visibles sólo para administración; las comunes pueden habilitarse para docentes o reservarse. Las contraseñas se guardan cifradas —el volcado de la copia de seguridad no es la lista de contraseñas de la institución—, no viajan en ningún listado, se piden de a una y cada consulta queda auditada. |
 | **Licencias de software** | Qué programas con vencimiento hay en cada equipo y cuántos días le quedan a cada uno. Permite configurar los días de aviso previo; el barrido diario genera el aviso al entrar en ese plazo y al vencer, según los canales habilitados. Si la licencia se renovó otro día, o hay que corregir la fecha, se edita en cualquier momento. |
 | **Ciclo lectivo** | Años, cursos, espacios, materias y qué docente dicta cada una. Al cerrar el año, el sistema guarda un resumen histórico permanente. El administrador elige cerrar sin abrir otro ciclo o crear uno nuevo copiando la estructura, sin asignaciones docentes. |
 | **Cargar el año de una vez** | La estructura académica se repite entre las divisiones de un año y entre un año y el siguiente, así que no se carga formulario por formulario: las materias de un curso se copian a los que uno elija, y los cursos con sus materias se descargan y se cargan como una planilla —una fila por curso, las materias separadas por comas—. La carga **agrega lo que falta y no borra nada**, así que subir dos veces el mismo archivo es inofensivo; antes de aplicarla se ve qué va a crear y qué filas no pudo leer. |
@@ -119,6 +119,9 @@ Para probar una copia local nueva, sin respaldos ni credenciales previas:
 
 ```bash
 make local-init        # crea configuración privada con claves aleatorias
+make local-db-provision
+make local-migrate
+make local-seed-admin
 make local             # aplicación en http://localhost:8081
 ```
 
@@ -130,6 +133,9 @@ Para producción, en una instalación nueva:
 
 ```bash
 install -m 600 .env.example .env   # sólo en una instalación nueva; completar valores
+make db-provision
+make migrate
+make seed-admin
 make run-prod          # docker compose up --build
 ```
 
@@ -139,14 +145,12 @@ El arranque habitual incluye `sgrc-app` (el binario Go), `postgres` y `frontend`
 Si ya existe un túnel externo compartido, usar `make levantar`, que lo reconecta
 a la red del proyecto sin crear otro túnel.
 
-Al arrancar, la API aplica con Goose las migraciones pendientes embebidas en el
-binario, antes de sembrar el primer administrador y atender solicitudes. Lo hace
-tanto en una base nueva como en una existente, conservando el registro de
-versiones ya aplicadas.
-
-El contenedor de la API se autochequea contra su propio `/health`, que a su vez consulta la base: `docker compose ps` muestra `healthy` solo si la API puede llegar a Postgres.
-
-En **producción la base arranca vacía a propósito**: el esquema crea las tablas, la aplicación siembra el primer administrador y ahí termina. Ni carros, ni equipos, ni ciclo lectivo — eso lo carga el administrador desde la interfaz.
+El servicio `migrate` aplica las migraciones con su propia identidad antes de
+iniciar la API. El propietario del esquema no tiene login y la API utiliza un
+usuario limitado, comprueba la versión y rechaza privilegios excesivos. Crear el
+primer administrador es una operación explícita, separada del arranque.
+Ver [Hardening inmediato](docs/19-hardening-inmediato.md) para transición,
+restauración y conexión a otro servidor o proveedor.
 
 En **desarrollo**, `make run` levanta además un servicio que siembra datos de prueba (un ciclo, una materia, un docente y un carro con equipos) apenas la API queda sana. Una base de desarrollo nueva queda preparada para probar los recorridos básicos.
 
@@ -191,7 +195,7 @@ Con un dominio propio se toca **una sola línea**: `FRONTEND_ORIGIN` en el `.env
 
 ```
 sgrc/
-├── cmd/main.go           ← arranque: conecta la base, siembra el primer Admin,
+├── cmd/main.go           ← arranque: conecta y comprueba la base,
 │                            registra los suscriptores y los barridos, levanta el servidor
 ├── internal/
 │   ├── auth/             ← usuarios, JWT, aprobación de cuentas, recuperación de contraseña
@@ -204,7 +208,7 @@ sgrc/
 │   ├── sugerencias/      ← conversaciones de ayuda, problemas e ideas
 │   ├── auditoria/        ← consulta del registro de acciones
 │   └── shared/           ← bus de eventos, middleware, seguridad, correo, auditoría, paginación
-├── migrations/           ← migraciones embebidas; la API aplica las pendientes al arrancar
+├── migrations/           ← migraciones embebidas; se aplican con el proceso migrate
 ├── frontend/             ← interfaz web (ver frontend/README.md)
 ├── docs/                 ← documentación y guías de uso
 ├── docker-compose.yml
@@ -214,7 +218,7 @@ sgrc/
 
 Cada módulo de `internal/` tiene la misma forma: `domain/` (reglas puras, sin dependencias), `application/` (casos de uso), `infrastructure/` (acceso a Postgres) e `interfaces/http/` (rutas). El porqué está en [`docs/06-arquitectura.md`](docs/06-arquitectura.md) §3.
 
-**Sobre el primer administrador:** no hay script aparte. `cmd/main.go` lo siembra al arrancar, de forma idempotente, con `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` del `.env`. La condición es que no haya ningún administrador en estado aprobado — mira el estado y no solo el rol, así que una base cuyo único administrador quedó dado de baja se recupera reiniciando, en vez de quedar sin acceso y sin forma de arreglarlo desde la aplicación.
+**Sobre el primer administrador:** se crea explícitamente con `make seed-admin` después de preparar roles y migrar. La API no recibe sus credenciales de bootstrap ni crea o reactiva cuentas al arrancar. El procedimiento para instalaciones nuevas y existentes está en [Hardening inmediato](docs/19-hardening-inmediato.md).
 
 ---
 

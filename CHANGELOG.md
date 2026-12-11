@@ -3,6 +3,15 @@
 Las versiones del sistema siguen la numeración mayor, menor y parche. Las
 notas de cada versión describen los cambios respecto de la versión anterior.
 
+## En desarrollo — hardening inmediato
+
+- Roles separados para administración, propietario sin login, migración y ejecución; la API verifica versión/privilegios y ya no migra ni ejecuta bootstrap al iniciar.
+- Sesiones revocables en servidor, cookie HttpOnly/Secure, protección CSRF, límites por inactividad/absolutos y cierre de otras sesiones desde el perfil.
+- Credenciales administrativas de equipos reservadas por dominio, servicio y migración 036; sesiones persistidas mediante migración 037.
+- Cifrado versionado ligado al registro, claves anteriores de lectura y recifrado transaccional. No modifica contraseñas en los sistemas operativos.
+- Backups sin propietarios/ACL/comentarios, restauración verificada con otros roles y configuración para PostgreSQL externo. Diseño de portabilidad entre motores documentado en ADR 003.
+- Transición obligatoria para instalaciones existentes: [procedimiento de hardening](docs/19-hardening-inmediato.md).
+
 ## 1.22.0 — 2026-10-28
 
 - Guías de administración y docencia con capturas renovadas sobre datos ficticios.
