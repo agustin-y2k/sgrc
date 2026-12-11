@@ -5,6 +5,8 @@ notas de cada versión describen los cambios respecto de la versión anterior.
 
 ## En desarrollo — hardening inmediato
 
+- Go 1.26.12 y dependencias Brotli/Compress corregidas según los hallazgos de govulncheck.
+
 - Roles separados para administración, propietario sin login, migración y ejecución; la API verifica versión/privilegios y ya no migra ni ejecuta bootstrap al iniciar.
 - Sesiones revocables en servidor, cookie HttpOnly/Secure, protección CSRF, límites por inactividad/absolutos y cierre de otras sesiones desde el perfil.
 - Credenciales administrativas de equipos reservadas por dominio, servicio y migración 036; sesiones persistidas mediante migración 037.
