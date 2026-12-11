@@ -37,7 +37,8 @@ func NuevaGestionSesiones(pool *pgxpool.Pool, secret []byte, origen string) (*Ge
 	}
 	segura := u.Scheme == "https"
 	ip := net.ParseIP(u.Hostname())
-	if !segura && !(u.Scheme == "http" && (u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback()))) {
+	httpLocal := u.Scheme == "http" && (u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback()))
+	if !segura && !httpLocal {
 		return nil, errors.New("las sesiones de navegador requieren HTTPS; HTTP sólo está permitido en loopback local")
 	}
 	nombre := "__Host-sgrc_session"
