@@ -58,6 +58,24 @@ func TestCrearCuenta_GuardaLaPasswordCifrada(t *testing.T) {
 	}
 }
 
+func TestCrearCuenta_ContextoConIdentidadPersistida(t *testing.T) {
+	svc, repo := servicioConEquipo(t)
+	// Un adaptador puede resolver una representación distinta de la misma
+	// clave, como UUID con mayúsculas. La identidad devuelta es la canónica.
+	repo.equipos["REPRESENTACION-ALTERNATIVA"] = repo.equipos["eq1"]
+	cuenta, err := svc.CrearCuentaDeEquipo(context.Background(), "REPRESENTACION-ALTERNATIVA", datosDeCuenta("Alumno", domain.VisibilidadPublica), "clave-sintetica")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cuenta.EquipoID != "eq1" {
+		t.Fatal("la cuenta debe conservar la identidad persistida")
+	}
+	_, password, err := svc.RevelarPasswordDeCuenta(context.Background(), cuenta.ID, noEsAdmin)
+	if err != nil || password != "clave-sintetica" {
+		t.Fatalf("la normalización de la clave no debe romper el descifrado: %v", err)
+	}
+}
+
 func TestRevelarPassword_DevuelveLaOriginal(t *testing.T) {
 	svc, _ := servicioConEquipo(t)
 	cuenta, _ := svc.CrearCuentaDeEquipo(context.Background(), "eq1",

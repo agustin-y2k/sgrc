@@ -56,7 +56,7 @@ func (b *DurableBus) Persistir(ctx context.Context, e Evento) error {
 	if err != nil {
 		return err
 	}
-	cifrado, err := b.cifrador.Cifrar(string(datos))
+	cifrado, err := b.cifrador.CifrarConContexto(string(datos), "evento:"+e.Tipo+":"+clase)
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (b *DurableBus) decodificar(tipo, clase, payload string) (Evento, error) {
 	if !ok {
 		return Evento{}, fmt.Errorf("clase durable desconocida: %s", clase)
 	}
-	claro, err := b.cifrador.Descifrar(payload)
+	claro, err := b.cifrador.DescifrarConContexto(payload, "evento:"+tipo+":"+clase)
 	if err != nil {
 		return Evento{}, err
 	}

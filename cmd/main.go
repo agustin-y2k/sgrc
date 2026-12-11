@@ -339,6 +339,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "db" {
 		os.Exit(ejecutarDB(os.Args, buildDSN()))
 	}
+	if len(os.Args) == 3 && os.Args[1] == "secretos" && os.Args[2] == "recifrar" {
+		os.Exit(ejecutarRecifrado(buildDSN()))
+	}
 
 	// El contexto se cancela con SIGTERM (lo que manda `docker compose down` /
 	// un redeploy) o Ctrl-C. De él cuelgan el job de vencimiento y el apagado
@@ -422,7 +425,7 @@ func main() {
 	if secretoEventos == "" {
 		secretoEventos = "eventos:" + os.Getenv("JWT_SECRET")
 	}
-	cifradorEventos, err := secretos.Nuevo(secretoEventos)
+	cifradorEventos, err := secretos.NuevoConAnteriores(secretoEventos, os.Getenv("OUTBOX_SECRET_ANTERIORES_JSON"))
 	if err != nil {
 		log.Fatalf("OUTBOX_SECRET: %v", err)
 	}
@@ -622,7 +625,7 @@ func main() {
 	// roto — a diferencia de JWT_SECRET, que sí es obligatorio. Lo que no se
 	// perdona es configurarlo corto: vacío arranca, corto no (ver
 	// secretos.MinLongitudSecreto).
-	cifradorDeCuentas, err := secretos.Nuevo(os.Getenv("CUENTAS_SECRET"))
+	cifradorDeCuentas, err := secretos.NuevoConAnteriores(os.Getenv("CUENTAS_SECRET"), os.Getenv("CUENTAS_SECRET_ANTERIORES_JSON"))
 	if err != nil {
 		log.Fatalf("CUENTAS_SECRET: %v. Dejalo vacío si este despliegue no guarda "+
 			"contraseñas de equipos (ver .env.example).", err)

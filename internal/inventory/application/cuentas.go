@@ -78,14 +78,14 @@ func (s *Service) ClasesDeCuentaUsadas(ctx context.Context) ([]string, error) {
 // cifrarPassword traduce el "no hay clave configurada" a un error de esta capa
 // para que el handler lo pueda mapear a un 503 con una explicación, en vez de
 // a un 500 sin ninguna.
-func (s *Service) cifrarPassword(password string, tienePassword bool) (string, error) {
+func (s *Service) cifrarPassword(password string, tienePassword bool, contexto string) (string, error) {
 	if err := domain.PasswordDeCuentaValida(password, tienePassword); err != nil {
 		return "", err
 	}
 	if password == "" {
 		return "", nil
 	}
-	cifrada, err := s.cifrador.Cifrar(password)
+	cifrada, err := s.cifrador.CifrarConContexto(password, contexto)
 	if err != nil {
 		if errors.Is(err, secretos.ErrSinClave) {
 			return "", ErrSinClaveDeCifrado
@@ -101,16 +101,21 @@ func (s *Service) operacionCrearCuentaDeEquipo(ctx context.Context, equipoID str
 	// Que el equipo exista se comprueba antes de cifrar nada: si no, un
 	// equipoID equivocado igual haría el trabajo de cifrado para después
 	// rebotar contra la clave foránea.
-	if _, err := s.repo.BuscarEquipoPorID(ctx, equipoID); err != nil {
+	equipo, err := s.repo.BuscarEquipoPorID(ctx, equipoID)
+	if err != nil {
 		return nil, err
 	}
+	// PostgreSQL normaliza la representación de UUID. El contexto debe usar
+	// la identidad persistida, también si la URL presentó letras mayúsculas.
+	equipoID = equipo.ID
 
-	cifrada, err := s.cifrarPassword(password, datos.TienePassword)
+	cuentaID := s.nuevoID()
+	cifrada, err := s.cifrarPassword(password, datos.TienePassword, "equipo_cuenta:"+equipoID+":"+cuentaID)
 	if err != nil {
 		return nil, err
 	}
 
-	cuenta, err := domain.NuevaCuentaDeEquipo(s.nuevoID(), equipoID, datos, cifrada, s.ahora())
+	cuenta, err := domain.NuevaCuentaDeEquipo(cuentaID, equipoID, datos, cifrada, s.ahora())
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +183,7 @@ func (s *Service) operacionEditarCuentaDeEquipo(ctx context.Context, cuentaID st
 	switch {
 	case params.Password != nil:
 		// Se manda una contraseña nueva, o el vacío para borrar la anotada.
-		cifrada, err = s.cifrarPassword(*params.Password, datos.TienePassword)
+		cifrada, err = s.cifrarPassword(*params.Password, datos.TienePassword, "equipo_cuenta:"+cuenta.EquipoID+":"+cuenta.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -229,7 +234,7 @@ func (s *Service) RevelarPasswordDeCuenta(ctx context.Context, cuentaID string, 
 		return nil, "", ErrPasswordNoGuardada
 	}
 
-	password, err := s.cifrador.Descifrar(cuenta.PasswordCifrada)
+	password, err := s.cifrador.DescifrarConContexto(cuenta.PasswordCifrada, "equipo_cuenta:"+cuenta.EquipoID+":"+cuenta.ID)
 	if err != nil {
 		if errors.Is(err, secretos.ErrSinClave) {
 			return nil, "", ErrSinClaveDeCifrado
