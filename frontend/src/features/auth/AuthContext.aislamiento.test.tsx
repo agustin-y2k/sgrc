@@ -133,7 +133,7 @@ describe("aislamiento de sesión", () => {
       setToken("token-otra")
       window.dispatchEvent(
         new StorageEvent("storage", {
-          key: "sgrc_token",
+          key: "sgrc_csrf",
           oldValue: "token-ana",
           newValue: "token-otra",
           storageArea: localStorage,

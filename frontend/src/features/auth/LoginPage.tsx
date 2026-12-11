@@ -99,14 +99,9 @@ function CasillaDeSesion({
         <Label htmlFor={id} className="font-normal">
           Mantener la sesión iniciada{via === "google" ? " con Google" : ""}
         </Label>
-        {/* La advertencia no es decorativa: el token queda guardado en ESE
-            navegador hasta que venza, y la única forma de cortarlo a
-            distancia es cambiar la contraseña de la cuenta. En una máquina
-            del laboratorio eso es dejarle la sesión abierta al siguiente que
-            se siente. */}
         <p className="text-muted-foreground text-xs">
           Solo en tu computadora o tu teléfono. No la marques en una máquina compartida de
-          la escuela.
+          la escuela. Las cuentas administrativas conservan un máximo de 8 horas.
         </p>
       </div>
     </div>

@@ -23,6 +23,23 @@ test("un Admin puede loguearse", async ({ page }) => {
   await page.getByRole("button", { name: /iniciar sesión/i }).click()
 
   await expect(page).not.toHaveURL(/\/login$/)
+
+  const cookies = await page.context().cookies()
+  const sesion = cookies.find((cookie) => cookie.name.includes("sgrc_session"))
+  expect(sesion?.httpOnly).toBe(true)
+  expect(await page.evaluate(() => localStorage.getItem("sgrc_token"))).toBeNull()
+  expect(await page.evaluate(() => localStorage.getItem("sgrc_csrf"))).toMatch(/^csrf\./)
+  expect(await page.evaluate(() => document.cookie)).not.toContain(sesion!.name)
+
+  await page
+    .getByRole("button", { name: /^(Salir|Cerrar sesión)$/, exact: true })
+    .first()
+    .click()
+  await expect(page).toHaveURL(/\/login$/)
+  const repetida = await page.request.get("/api/mi-perfil", {
+    headers: { Authorization: `Bearer ${sesion!.value}` },
+  })
+  expect(repetida.status()).toBe(401)
 })
 
 test("credenciales inválidas muestran un error", async ({ page }) => {
@@ -35,16 +52,7 @@ test("credenciales inválidas muestran un error", async ({ page }) => {
   await expect(page.getByText(/credenciales inválidas/i)).toBeVisible()
 })
 
-// La casilla "Mantener la sesión iniciada" (RF-01.13) no cambia nada visible
-// después de entrar: lo único que cambia es el `exp` del token. Por eso el
-// test lo lee de localStorage y lo decodifica, en vez de mirar la pantalla.
-function vencimientoDelToken(payloadB64: string): number {
-  const json = JSON.parse(
-    Buffer.from(payloadB64.split(".")[1], "base64").toString("utf8")
-  ) as { exp: number }
-  return json.exp * 1000
-}
-
+// La credencial es HttpOnly. La duración se verifica contra el servidor.
 test.describe("duración de la sesión", () => {
   test.skip(
     !ADMIN_EMAIL || !ADMIN_PASSWORD,
@@ -64,9 +72,16 @@ test.describe("duración de la sesión", () => {
     await page.getByRole("button", { name: /iniciar sesión/i }).click()
     await expect(page).not.toHaveURL(/\/login$/)
 
-    const token = await page.evaluate(() => localStorage.getItem("sgrc_token"))
-    expect(token).toBeTruthy()
-    return vencimientoDelToken(token as string)
+    const csrf = await page.evaluate(() => localStorage.getItem("sgrc_csrf"))
+    expect(csrf).toMatch(/^csrf\./)
+    const respuesta = await page.request.get("/api/auth/sesiones")
+    expect(respuesta.ok()).toBe(true)
+    const { data } = (await respuesta.json()) as {
+      data: { actual: boolean; venceEn: string }[]
+    }
+    const actual = data.find((sesion) => sesion.actual)
+    expect(actual).toBeTruthy()
+    return new Date(actual!.venceEn).getTime()
   }
 
   test("sin la casilla, la sesión es la normal", async ({ page }) => {
@@ -77,9 +92,11 @@ test.describe("duración de la sesión", () => {
     expect(vence - Date.now()).toBeLessThan(48 * 60 * 60 * 1000)
   })
 
-  test("con la casilla tildada, la sesión dura mucho más", async ({ page }) => {
+  test("una sesión administrativa mantiene su límite aunque se marque recordar", async ({
+    page,
+  }) => {
     const vence = await entrar(page, true)
 
-    expect(vence - Date.now()).toBeGreaterThan(7 * 24 * 60 * 60 * 1000)
+    expect(vence - Date.now()).toBeLessThanOrEqual(8 * 60 * 60 * 1000)
   })
 })

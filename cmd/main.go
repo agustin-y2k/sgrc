@@ -522,12 +522,18 @@ func main() {
 
 	authRepo := authinfra.NewPostgresRepo(pool)
 	firmador := authinfra.NewJWTFirmador(jwtSecret, jwtTTL, jwtRecordarmeTTL)
+	gestorSesiones, err := authinfra.NuevaGestionSesiones(pool, jwtSecret, frontendOrigin)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	gestorMaterias := authinfra.NewGestorMateriasDocentePostgres(pool)
 
 	// autenticacion es lo que cada RegisterRoutes usa para proteger sus rutas.
 	autenticacion := middleware.Autenticacion{
-		Secret:  jwtSecret,
-		Vigente: authinfra.NewVerificadorCuentaVigente(pool).Vigente,
+		Secret:   jwtSecret,
+		Vigente:  authinfra.NewVerificadorCuentaVigente(pool).Vigente,
+		Sesiones: gestorSesiones, CookieNombre: gestorSesiones.NombreCookie,
 	}
 	// authCanceladorReservasAdapter envuelve reservationSvc para satisfacer
 	// auth/application.CanceladorReservasDeMateria — auth/ nunca importa
@@ -572,7 +578,7 @@ func main() {
 	// La dirección del remitente sale de la misma variable que usa el enviador,
 	// no de una copia: si la instalación cambia de casilla, las pantallas que la
 	// nombran cambian con ella.
-	authHandler := authhttp.NewHandler(authSvc, auditor, googleClientID, remitenteDeCorreo())
+	authHandler := authhttp.NewHandler(authSvc, auditor, googleClientID, remitenteDeCorreo()).ConSesiones(gestorSesiones, gestorSesiones.NombreCookie, gestorSesiones.Segura)
 
 	// ── reporting ───────────────────────────────────────────────── Se arma
 	// ANTES que academic a propósito: academic necesita envolver reportingSvc
@@ -886,6 +892,7 @@ func main() {
 	// en toda respuesta.
 	app.Use(middleware.SecurityHeaders())
 	app.Use(middleware.CORS(frontendOrigin))
+	app.Use(middleware.CSRF(frontendOrigin, gestorSesiones.NombreCookie, gestorSesiones))
 
 	// Va después de los de seguridad y antes de las rutas, para medir todo
 	// lo que efectivamente se atiende (ver internal/shared/metricas).

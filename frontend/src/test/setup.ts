@@ -1,6 +1,19 @@
 import "@testing-library/jest-dom/vitest"
 import { configure } from "@testing-library/react"
 
+// Node también publica propiedades de Web Storage. En versiones recientes
+// pueden existir con valor undefined y evitar que Vitest instale las de jsdom.
+// Las pruebas de navegador deben usar el almacenamiento del DOM de prueba.
+const ventanaDePrueba = (globalThis as typeof globalThis & { jsdom: { window: Window } })
+  .jsdom.window
+for (const clave of ["localStorage", "sessionStorage"] as const) {
+  Object.defineProperty(globalThis, clave, {
+    value: ventanaDePrueba[clave],
+    configurable: true,
+    writable: true,
+  })
+}
+
 // El default de findBy*/waitFor es 1s.
 configure({ asyncUtilTimeout: 5000 })
 
