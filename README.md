@@ -278,6 +278,7 @@ consideraciones para actualizar una instalación existente.
 | [`14-prioridades-dispositivos.md`](docs/14-prioridades-dispositivos.md) | Prioridades por equipo, relación académica, reposición y compatibilidad | Funcional y técnico |
 | [`15-entorno-local.md`](docs/15-entorno-local.md) | Instalación local desde plantillas, configuración privada y comandos `make local-*` | Quien prueba el sistema |
 | [`16-publicacion-repositorio.md`](docs/16-publicacion-repositorio.md) | Archivos públicos, plantillas y datos privados de cada instalación | Técnico |
+| [`20-acceso-por-tarea-y-passkeys.md`](docs/20-acceso-por-tarea-y-passkeys.md) | Perfiles limitados, MFA obligatorio, recuperación y traslado de identidad | Técnico y operación |
 | [`adr/`](docs/adr) | El porqué de las decisiones estructurales, con las alternativas descartadas | Técnico |
 
 Si es tu primera vez en el repositorio y venís del lado técnico, leé `01` y `06` primero: dan el contexto para todo lo demás. El esquema de la base, `migrations/001_esquema_inicial.sql`, está comentado para leerse de corrido y es la mejor puerta de entrada al dominio.

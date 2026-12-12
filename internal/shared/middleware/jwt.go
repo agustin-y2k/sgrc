@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/pgtransaccion"
 	"github.com/gofiber/fiber/v2"
 	"github.com/golang-jwt/jwt/v5"
@@ -46,6 +48,8 @@ const (
 	// MotivoPasswordCambiada: el token es anterior al último cambio de
 	// contraseña de esa cuenta (RF-01.11).
 	MotivoPasswordCambiada = "password-cambiada"
+	// Incluye cambios de contraseña y de permisos que revocan la versión.
+	MotivoSeguridadCambiada = "seguridad-cambiada"
 )
 
 // sesionRechazada arma el 401 y deja el motivo en el header. Todos los
@@ -58,10 +62,13 @@ func sesionRechazada(c *fiber.Ctx, motivo, mensaje string) error {
 // Claims son los datos que viajan en el JWT (ver docs/09-seguridad-rbac.md
 // §2).
 type Claims struct {
-	UserID   string `json:"sub"`
-	Rol      string `json:"rol"`
-	Nombre   string `json:"nombre"`
-	Apellido string `json:"apellido"`
+	SesionID        string     `json:"-"`
+	MFAVerificadaEn *time.Time `json:"-"`
+	MFARecuperacion bool       `json:"-"`
+	UserID          string     `json:"sub"`
+	Rol             string     `json:"rol"`
+	Nombre          string     `json:"nombre"`
+	Apellido        string     `json:"apellido"`
 	// DebeCambiarPassword viaja en el token para que RF-01.6 se pueda exigir sin
 	// ir a la base en cada request.
 	DebeCambiarPassword bool `json:"dcp,omitempty"`
@@ -99,6 +106,9 @@ type CuentaVigente func(ctx context.Context, usuarioID string) (EstadoDeCuenta, 
 // secreto con el que se verifica la firma, y la consulta que dice si la
 // cuenta sigue habilitada.
 type Autenticacion struct {
+	// En producción se exige para los perfiles privilegiados. No es una
+	// opción de la petición ni una afirmación de un JWT del cliente.
+	ExigirMFA    bool
 	Secret       []byte
 	Vigente      CuentaVigente
 	Sesiones     VerificadorSesion
@@ -112,6 +122,16 @@ type Autenticacion struct {
 // nueva queda protegida por omisión y las únicas dos que se saltean la regla
 // tienen que pedirlo explícitamente con RequeridaPermitiendoPasswordVencida.
 func (a Autenticacion) Requerida() fiber.Handler {
+	return a.requerida(false)
+}
+
+// RequeridaSinMFA permite únicamente los pasos para configurar o demostrar
+// el segundo factor, con la contraseña temporal ya cambiada.
+func (a Autenticacion) RequeridaSinMFA() fiber.Handler {
+	return a.requerida(true)
+}
+
+func (a Autenticacion) requerida(sinMFA bool) fiber.Handler {
 	validar := a.validador()
 	return func(c *fiber.Ctx) error {
 		if err := validar(c); err != nil {
@@ -120,6 +140,9 @@ func (a Autenticacion) Requerida() fiber.Handler {
 		if claims := ClaimsFromCtx(c); claims != nil && claims.DebeCambiarPassword {
 			return fiber.NewError(fiber.StatusForbidden,
 				"tenés que cambiar tu contraseña temporal antes de usar el sistema")
+		}
+		if claims := ClaimsFromCtx(c); !sinMFA && a.ExigirMFA && claims != nil && autorizacion.RequiereMFA(claims.Rol) && !MFAValidaEn(claims, time.Now()) {
+			return pedirMFA(c, "verificacion")
 		}
 		return c.Next()
 	}
@@ -198,18 +221,22 @@ func (a Autenticacion) validador() func(*fiber.Ctx) error {
 		if !cuenta.Vigente {
 			return sesionRechazada(c, MotivoRevocada, "la sesión ya no es válida")
 		}
+		if !autorizacion.RolConocido(cuenta.Rol) {
+			return fiber.NewError(fiber.StatusServiceUnavailable, "no se pudo verificar el acceso de la cuenta")
+		}
 
 		// Un token emitido antes del último cambio de contraseña no vale más,
 		// aunque la firma sea buena y la cuenta esté habilitada (RF-01.11).
 		if claims.VersionSesion != cuenta.VersionSesion {
-			return sesionRechazada(c, MotivoPasswordCambiada,
-				"tu sesión se cerró porque la contraseña de esta cuenta cambió; volvé a entrar")
+			return sesionRechazada(c, MotivoSeguridadCambiada,
+				"los datos de acceso de tu cuenta cambiaron; volvé a ingresar")
 		}
 
 		// El rol de la base gana sobre el del token: el RBAC de cada ruta
 		// decide con el valor de ahora, no con el del momento del login.
 		claims.Rol = cuenta.Rol
 
+		c.Locals(claveExigenciaMFA, a.ExigirMFA)
 		c.Locals("claims", claims)
 		c.SetUserContext(pgtransaccion.ConActor(c.UserContext(), claims.UserID, c.IP()))
 		return nil

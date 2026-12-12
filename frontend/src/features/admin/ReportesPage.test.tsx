@@ -2,11 +2,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 
+import { useAuth } from "@/features/auth/AuthContext"
 import { ReportesPage } from "@/features/admin/ReportesPage"
 import * as adminApi from "@/features/admin/api"
 import * as csv from "@/lib/csv"
 import { formatearDuracion } from "@/features/admin/types"
 
+vi.mock("@/features/auth/AuthContext")
 vi.mock("@/features/admin/api")
 vi.mock("@/features/admin/ActividadDelCiclo", () => ({ ActividadDelCiclo: () => null }))
 
@@ -30,8 +32,38 @@ describe("formatearDuracion", () => {
 })
 
 describe("ReportesPage", () => {
+  it("AUDITOR consulta reportes sin ofrecer exportaciones", async () => {
+    const contexto = vi.mocked(useAuth)()
+    vi.mocked(useAuth).mockReturnValue({
+      ...contexto,
+      user: { ...contexto.user!, rol: "AUDITOR", permisos: ["reportes.leer"] },
+    })
+    renderPagina()
+    expect(await screen.findByText("PC 7")).toBeVisible()
+    expect(screen.queryByRole("button", { name: /CSV/i })).not.toBeInTheDocument()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(useAuth).mockReturnValue({
+      user: {
+        id: "admin",
+        nombre: "Ada",
+        apellido: "Lovelace",
+        email: "ada@example.test",
+        rol: "ADMIN",
+        estado: "APROBADA",
+        fechaRegistro: "2026-01-01",
+        fechaAprobacion: null,
+        debeCambiarPassword: false,
+      },
+      isLoading: false,
+      errorDeSesion: null,
+      motivoDeCierre: null,
+      login: vi.fn(),
+      loginConGoogle: vi.fn(),
+      logout: vi.fn(),
+      refetchUser: vi.fn(),
+    })
     vi.mocked(adminApi.listarCiclos).mockResolvedValue({
       data: [
         { id: "c-viejo", anio: 2025, activo: false, archivado: true },

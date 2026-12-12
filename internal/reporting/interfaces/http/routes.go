@@ -3,6 +3,7 @@ package http
 import (
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 )
 
@@ -19,13 +20,12 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	reporting := app.Group("/api")
 
 	autenticado := aut.Requerida()
-	soloAdmin := middleware.RequireRol("ADMIN")
 
-	reporting.Get("/ciclos/:cicloId/actividad", autenticado, soloAdmin, h.Actividad)
-	reporting.Get("/ciclos/:cicloId/uso-equipos", autenticado, soloAdmin, h.ReporteUsoEquipos)
-	reporting.Get("/ciclos/:cicloId/uso-docentes", autenticado, soloAdmin, h.ReporteUsoDocentes)
-	reporting.Get("/historico/:anio/uso-equipos", autenticado, soloAdmin, h.HistoricoUsoEquipos)
-	reporting.Get("/historico/:anio/uso-docentes", autenticado, soloAdmin, h.HistoricoUsoDocentes)
+	reporting.Get("/ciclos/:cicloId/actividad", autenticado, middleware.RequirePermiso(autorizacion.ReportesLeer), h.Actividad)
+	reporting.Get("/ciclos/:cicloId/uso-equipos", autenticado, middleware.RequirePermiso(autorizacion.ReportesLeer), h.ReporteUsoEquipos)
+	reporting.Get("/ciclos/:cicloId/uso-docentes", autenticado, middleware.RequirePermiso(autorizacion.ReportesLeer), h.ReporteUsoDocentes)
+	reporting.Get("/historico/:anio/uso-equipos", autenticado, middleware.RequirePermiso(autorizacion.ReportesLeer), h.HistoricoUsoEquipos)
+	reporting.Get("/historico/:anio/uso-docentes", autenticado, middleware.RequirePermiso(autorizacion.ReportesLeer), h.HistoricoUsoDocentes)
 
 	// RF-06.3: no dependen del ciclo lectivo — Incidencia sobrevive al
 	// archivado, así que siempre se resuelven en vivo.
@@ -45,12 +45,12 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	// las dos rutas viven en MÓDULOS distintos, así que el orden se decide en
 	// cmd/main.go y no se ve desde ninguno de los dos routes.go. Un segmento más
 	// hace que no haya nada que ordenar.
-	reporting.Get("/incidencias/resumen/por-equipo", autenticado, soloAdmin, h.ReporteIncidenciasPorEquipo)
-	reporting.Get("/incidencias/resumen/por-carro", autenticado, soloAdmin, h.ReporteIncidenciasPorCarro)
-	reporting.Get("/incidencias/resumen/por-categoria", autenticado, soloAdmin, h.ReporteIncidenciasPorCategoria)
+	reporting.Get("/incidencias/resumen/por-equipo", autenticado, middleware.RequirePermiso(autorizacion.ReportesLeer), h.ReporteIncidenciasPorEquipo)
+	reporting.Get("/incidencias/resumen/por-carro", autenticado, middleware.RequirePermiso(autorizacion.ReportesLeer), h.ReporteIncidenciasPorCarro)
+	reporting.Get("/incidencias/resumen/por-categoria", autenticado, middleware.RequirePermiso(autorizacion.ReportesLeer), h.ReporteIncidenciasPorCategoria)
 
 	// RF-06.5: el estado del parque HOY. No dependen del ciclo lectivo ni
 	// aceptan rango de fechas — describen la situación actual, no un período.
-	reporting.Get("/inventario/estado", autenticado, soloAdmin, h.ReporteEstadoDelInventario)
-	reporting.Get("/inventario/fuera-de-circulacion", autenticado, soloAdmin, h.ReporteEquiposFueraDeCirculacion)
+	reporting.Get("/inventario/estado", autenticado, middleware.RequirePermiso(autorizacion.InventarioEstadoLeer), h.ReporteEstadoDelInventario)
+	reporting.Get("/inventario/fuera-de-circulacion", autenticado, middleware.RequirePermiso(autorizacion.InventarioEstadoLeer), h.ReporteEquiposFueraDeCirculacion)
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/agustin-y2k/sgrc/internal/auth/application"
 	"github.com/agustin-y2k/sgrc/internal/auth/domain"
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/paginacion"
 )
 
@@ -139,16 +140,18 @@ type configPublicaResponse struct {
 }
 
 type usuarioResponse struct {
-	ID                  string     `json:"id"`
-	Nombre              string     `json:"nombre"`
-	Apellido            string     `json:"apellido"`
-	Email               string     `json:"email"`
-	Rol                 string     `json:"rol"`
-	Estado              string     `json:"estado"`
-	BajaPendiente       bool       `json:"bajaPendiente"`
-	FechaRegistro       time.Time  `json:"fechaRegistro"`
-	FechaAprobacion     *time.Time `json:"fechaAprobacion,omitempty"`
-	DebeCambiarPassword bool       `json:"debeCambiarPassword"`
+	Permisos            []autorizacion.Permiso `json:"permisos"`
+	MFA                 *application.EstadoMFA `json:"mfa,omitempty"`
+	ID                  string                 `json:"id"`
+	Nombre              string                 `json:"nombre"`
+	Apellido            string                 `json:"apellido"`
+	Email               string                 `json:"email"`
+	Rol                 string                 `json:"rol"`
+	Estado              string                 `json:"estado"`
+	BajaPendiente       bool                   `json:"bajaPendiente"`
+	FechaRegistro       time.Time              `json:"fechaRegistro"`
+	FechaAprobacion     *time.Time             `json:"fechaAprobacion,omitempty"`
+	DebeCambiarPassword bool                   `json:"debeCambiarPassword"`
 	// Lo que declaró al registrarse (RF-01.3). Vacíos en las cuentas
 	// anteriores a cada campo y en los Admin creados por otro Admin.
 	CursoSolicitado   string `json:"cursoSolicitado,omitempty"`
@@ -166,6 +169,7 @@ type usuarioResponse struct {
 
 func toUsuarioResponse(u *domain.Usuario) usuarioResponse {
 	return usuarioResponse{
+		Permisos:            autorizacion.PermisosDe(string(u.Rol)),
 		ID:                  u.ID,
 		Nombre:              u.Nombre,
 		Apellido:            u.Apellido,

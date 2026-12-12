@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router"
 import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react"
+import { tienePermiso } from "@/features/auth/permisos"
 import { useAuth } from "@/features/auth/AuthContext"
 import { useEsAngosto } from "@/lib/useEsAngosto"
 import { getErrorMessage } from "@/lib/api-client"
@@ -29,7 +30,7 @@ export function CalendarioReservas() {
   const [vistaElegida, setVista] = useState<VistaCalendario | null>(null)
   const vista = vistaElegida ?? (angosto ? "agenda" : "semana")
   const [ambito, setAmbito] = useState<"mias" | "todas">(() =>
-    user?.rol === "ADMIN" ? "todas" : "mias"
+    tienePermiso(user, "reservas.todas.leer") ? "todas" : "mias"
   )
   const [busqueda, setBusqueda] = useState("")
   const [filtro, setFiltro] = useState("")
@@ -100,9 +101,11 @@ export function CalendarioReservas() {
           >
             <RefreshCw aria-hidden="true" className="size-4" />
           </Button>
-          <Button className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-0" asChild>
-            <Link to="/reservas/nueva">Nueva reserva</Link>
-          </Button>
+          {tienePermiso(user, "reservas.propias.gestionar") && (
+            <Button className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-0" asChild>
+              <Link to="/reservas/nueva">Nueva reserva</Link>
+            </Button>
+          )}
         </div>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -307,7 +310,8 @@ export function CalendarioReservas() {
         <DetalleClase
           clase={detalle}
           cerrar={() => setSeleccion(null)}
-          esAdmin={user?.rol === "ADMIN"}
+          esAdmin={tienePermiso(user, "reservas.todas.gestionar")}
+          puedeGestionar={tienePermiso(user, "reservas.propias.gestionar")}
         />
       )}
     </section>

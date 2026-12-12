@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type APIRequestContext } from "@playwright/test"
 import { DOCENTE_EMAIL, DOCENTE_PASSWORD, login } from "./helpers"
@@ -43,11 +44,7 @@ test.describe("revisión de flujos sobre datos ficticios", () => {
       ["127.0.0.1", "localhost"],
       "la revisión destructiva sólo admite localhost"
     ).toContain(host)
-    const ingreso = await request.post("/api/auth/login", {
-      data: { email: adminEmail, password: adminPassword },
-    })
-    expect(ingreso.ok()).toBeTruthy()
-    tokenAdmin = (await ingreso.json()).token
+    tokenAdmin = tokenAdminAislado()
     const usuarios = await api(
       request,
       "GET",

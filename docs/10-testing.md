@@ -981,3 +981,7 @@ ni inestables en los resultados finales. El bloque básico se repitió después 
 separar los contextos táctiles y normalizar el fin de medianoche de sus datos.
 También pasaron el build de producción, los tipos de E2E, el formato y el lint
 sin errores, con sus 22 advertencias preexistentes.
+
+## Permisos y passkeys
+
+La regresión aislada `node scripts/regresion-navegador.mjs --solo acceso-seguro,basicos` completa WebAuthn real con un autenticador virtual de Chromium antes de sembrar escenarios. Los fixtures administrativos reutilizan una sesión verificada, nunca una excepción del servidor. No habilitar autenticadores virtuales en cuentas reales; los secretos efímeros quedan en el directorio temporal privado de la ejecución. Ver [procedimiento y cobertura](20-acceso-por-tarea-y-passkeys.md#validación-reproducible-y-alcance).

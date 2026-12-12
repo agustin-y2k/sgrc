@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import AxeBuilder from "@axe-core/playwright"
 import {
   expect,
@@ -106,7 +107,7 @@ test.describe("inventario y licencias reales en una base efímera vacía", () =>
   }
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["localhost", "127.0.0.1"]).toContain(new URL(baseURL!).hostname)
-    admin = (await api(request, "POST", "/api/auth/login", { email, password }, "")).token
+    admin = tokenAdminAislado()
     for (const ruta of [
       "/api/ciclos",
       "/api/equipos",

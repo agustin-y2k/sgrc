@@ -24,7 +24,13 @@ import type { Ciclo } from "@/features/admin/types"
 import { descargarCSV } from "@/lib/csv"
 
 /** RF-06.4 — las estadísticas de los años ya cerrados. */
-export function HistoricoPorAnio({ ciclos }: { ciclos: Ciclo[] }) {
+export function HistoricoPorAnio({
+  ciclos,
+  puedeExportar,
+}: {
+  ciclos: Ciclo[]
+  puedeExportar: boolean
+}) {
   const [anio, setAnio] = useState("")
 
   /**
@@ -117,6 +123,7 @@ export function HistoricoPorAnio({ ciclos }: { ciclos: Ciclo[] }) {
               `${filasHistoricoEquipos.length} equipos · ${sumar(filasHistoricoEquipos, (h) => h.cantidadReservas)} reservas · ${formatearDuracion(totalMinutosHistoricoEquipos)} en total`
             }
             alDescargar={
+              puedeExportar &&
               equiposListos &&
               !historicoEquipos.isFetching &&
               filasHistoricoEquipos.length > 0
@@ -197,6 +204,7 @@ export function HistoricoPorAnio({ ciclos }: { ciclos: Ciclo[] }) {
               `${filasHistoricoDocentes.length} docentes · ${sumar(filasHistoricoDocentes, (h) => h.cantidadReservas)} reservas · ${formatearDuracion(totalMinutosHistoricoDocentes)} en total`
             }
             alDescargar={
+              puedeExportar &&
               docentesListos &&
               !historicoDocentes.isFetching &&
               filasHistoricoDocentes.length > 0

@@ -25,7 +25,7 @@ func NewListadorAdminsPostgres(pool *pgxpool.Pool) *ListadorAdminsPostgres {
 }
 
 func (l *ListadorAdminsPostgres) AdminsAprobados(ctx context.Context) ([]application.AdminInfo, error) {
-	rows, err := pgtransaccion.Con(ctx, l.pool).Query(ctx, `SELECT id, nombre, apellido FROM usuario WHERE rol = 'ADMIN' AND estado = 'APROBADA'`)
+	rows, err := pgtransaccion.Con(ctx, l.pool).Query(ctx, `SELECT id, nombre, apellido FROM usuario WHERE rol IN ('ADMIN','OPERADOR') AND estado = 'APROBADA'`)
 	if err != nil {
 		return nil, fmt.Errorf("listando admins aprobados: %w", err)
 	}

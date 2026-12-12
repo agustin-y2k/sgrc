@@ -33,6 +33,23 @@ import type {
 
 // ── Usuarios (RF-01.x / RF-02.x) ──────────────────────────────────────
 
+export function destinatariosDePrestamo(filtros?: { page?: number; pageSize?: number }) {
+  const query = new URLSearchParams()
+  if (filtros?.page) query.set("page", String(filtros.page))
+  if (filtros?.pageSize) query.set("pageSize", String(filtros.pageSize))
+  return apiFetch<{
+    data: { id: string; nombre: string; apellido: string }[]
+    meta: ListarUsuariosResponse["meta"]
+  }>(`/api/auth/usuarios/destinatarios-de-prestamo?${query}`)
+}
+
+export function asignarPerfil(id: string, rol: Rol) {
+  return apiFetch<void>(`/api/auth/usuarios/${id}/rol`, {
+    method: "PATCH",
+    body: { rol },
+  })
+}
+
 export function listarUsuarios(filtros?: {
   estado?: Estado
   rol?: Rol

@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
 import { DOCENTE_PASSWORD, etiquetaDeReserva, login } from "./helpers"
 
@@ -109,12 +110,7 @@ test.describe("reservas reales sobre una base vacía y aislada", () => {
 
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["localhost", "127.0.0.1"]).toContain(new URL(baseURL!).hostname)
-    const ingreso = await loginApi(
-      request,
-      process.env.E2E_ADMIN_EMAIL!,
-      process.env.E2E_ADMIN_PASSWORD!
-    )
-    admin = ingreso.token
+    admin = tokenAdminAislado()
     // La guarda se comprueba antes de crear cualquier dato de la revisión.
     expect((await api(request, admin, "GET", "/api/ciclos")).data).toHaveLength(0)
     expect((await api(request, admin, "GET", "/api/equipos")).data).toHaveLength(0)

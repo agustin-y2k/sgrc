@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test"
+import { completarMFAAislada } from "./mfa-aislada.mjs"
 
 // Smoke test del flujo de login contra el backend real. Las credenciales
 // del Admin salen del `.env` del proyecto (ver playwright.config.ts), que es
@@ -23,6 +24,7 @@ test("un Admin puede loguearse", async ({ page }) => {
   await page.getByRole("button", { name: /iniciar sesión/i }).click()
 
   await expect(page).not.toHaveURL(/\/login$/)
+  await completarMFAAislada(page)
 
   const cookies = await page.context().cookies()
   const sesion = cookies.find((cookie) => cookie.name.includes("sgrc_session"))
@@ -71,6 +73,7 @@ test.describe("duración de la sesión", () => {
     }
     await page.getByRole("button", { name: /iniciar sesión/i }).click()
     await expect(page).not.toHaveURL(/\/login$/)
+    await completarMFAAislada(page)
 
     const csrf = await page.evaluate(() => localStorage.getItem("sgrc_csrf"))
     expect(csrf).toMatch(/^csrf\./)

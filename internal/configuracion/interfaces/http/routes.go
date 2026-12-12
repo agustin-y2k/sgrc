@@ -8,11 +8,12 @@ import (
 
 	"github.com/agustin-y2k/sgrc/internal/configuracion/application"
 	"github.com/agustin-y2k/sgrc/internal/configuracion/domain"
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 )
 
 func RegisterRoutes(app *fiber.App, s *application.Service, aut middleware.Autenticacion) {
-	g := app.Group("/api/configuracion/operacion", aut.Requerida(), middleware.RequireRol("ADMIN"))
+	g := app.Group("/api/configuracion/operacion", aut.Requerida(), middleware.RequirePermiso(autorizacion.ConfiguracionGestionar))
 	g.Get("/", func(c *fiber.Ctx) error {
 		o, err := s.Leer(c.UserContext())
 		if err != nil {

@@ -11,13 +11,14 @@ import (
 	"unicode/utf8"
 )
 
-// Rol de un usuario. Solo dos valores posibles en todo el sistema
-// (RF-01, docs/01-requisitos.md).
+// Rol de un usuario. La política de permisos por tarea vive en autorizacion.
 type Rol string
 
 const (
-	RolAdmin   Rol = "ADMIN"
-	RolDocente Rol = "DOCENTE"
+	RolAdmin    Rol = "ADMIN"
+	RolDocente  Rol = "DOCENTE"
+	RolOperador Rol = "OPERADOR"
+	RolAuditor  Rol = "AUDITOR"
 )
 
 // ErrRolInvalido se devuelve cuando un string no mapea a ningún Rol conocido.
@@ -26,7 +27,7 @@ var ErrRolInvalido = errors.New("rol inválido")
 // ParseRol valida un string contra los roles conocidos.
 func ParseRol(s string) (Rol, error) {
 	switch Rol(s) {
-	case RolAdmin, RolDocente:
+	case RolAdmin, RolDocente, RolOperador, RolAuditor:
 		return Rol(s), nil
 	default:
 		return "", fmt.Errorf("%w: %q", ErrRolInvalido, s)

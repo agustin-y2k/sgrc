@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import { expect, test, type APIRequestContext } from "@playwright/test"
 import { login } from "./helpers"
 
@@ -28,15 +29,7 @@ test.describe("reservas dentro del año lectivo", () => {
   }
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["localhost", "127.0.0.1"]).toContain(new URL(baseURL!).hostname)
-    admin = (
-      await api(
-        request,
-        "POST",
-        "/api/auth/login",
-        { email: process.env.E2E_ADMIN_EMAIL, password: process.env.E2E_ADMIN_PASSWORD },
-        ""
-      )
-    ).token
+    admin = tokenAdminAislado()
     docente = (
       await api(
         request,

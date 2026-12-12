@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type APIRequestContext } from "@playwright/test"
 import { login } from "./helpers"
@@ -34,9 +35,7 @@ test.describe("actividad y configuración en base efímera", () => {
   }
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["localhost", "127.0.0.1"]).toContain(new URL(baseURL!).hostname)
-    token = (
-      await (await request.post("/api/auth/login", { data: { email, password } })).json()
-    ).token
+    token = tokenAdminAislado()
     docenteToken = (
       await (
         await request.post("/api/auth/login", {

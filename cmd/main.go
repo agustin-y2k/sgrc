@@ -529,14 +529,19 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	gestorMFA, err := authinfra.NuevaGestionMFA(pool, gestorSesiones, frontendOrigin)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	gestorMaterias := authinfra.NewGestorMateriasDocentePostgres(pool)
 
 	// autenticacion es lo que cada RegisterRoutes usa para proteger sus rutas.
 	autenticacion := middleware.Autenticacion{
-		Secret:   jwtSecret,
-		Vigente:  authinfra.NewVerificadorCuentaVigente(pool).Vigente,
-		Sesiones: gestorSesiones, CookieNombre: gestorSesiones.NombreCookie,
+		ExigirMFA: true,
+		Secret:    jwtSecret,
+		Vigente:   authinfra.NewVerificadorCuentaVigente(pool).Vigente,
+		Sesiones:  gestorSesiones, CookieNombre: gestorSesiones.NombreCookie,
 	}
 	// authCanceladorReservasAdapter envuelve reservationSvc para satisfacer
 	// auth/application.CanceladorReservasDeMateria — auth/ nunca importa
@@ -581,7 +586,7 @@ func main() {
 	// La dirección del remitente sale de la misma variable que usa el enviador,
 	// no de una copia: si la instalación cambia de casilla, las pantallas que la
 	// nombran cambian con ella.
-	authHandler := authhttp.NewHandler(authSvc, auditor, googleClientID, remitenteDeCorreo()).ConSesiones(gestorSesiones, gestorSesiones.NombreCookie, gestorSesiones.Segura)
+	authHandler := authhttp.NewHandler(authSvc, auditor, googleClientID, remitenteDeCorreo()).ConSesiones(gestorSesiones, gestorSesiones.NombreCookie, gestorSesiones.Segura).ConMFA(gestorMFA)
 
 	// ── reporting ───────────────────────────────────────────────── Se arma
 	// ANTES que academic a propósito: academic necesita envolver reportingSvc

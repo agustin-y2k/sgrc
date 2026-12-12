@@ -3,6 +3,14 @@
 Las versiones del sistema siguen la numeración mayor, menor y parche. Las
 notas de cada versión describen los cambios respecto de la versión anterior.
 
+## En desarrollo — acceso por tarea y MFA
+
+- Perfiles OPERADOR y AUDITOR con catálogo explícito de permisos en cada ruta. Cambios de perfil cierran sesiones y conservan los registros históricos. El mostrador sólo recibe una proyección mínima de destinatarios.
+- Passkeys/WebAuthn obligatorias para ADMIN/OPERADOR/AUDITOR y verificación reciente para acciones sensibles, también en API. Recuperación mediante códigos aleatorios de un solo uso sin restablecer MFA al cambiar contraseña.
+- Rotación de credenciales sin ampliar la sesión, formularios conservados durante la reverificación y gestión de llaves desde el perfil. Biometría, PIN y claves privadas permanecen en el autenticador.
+- Migraciones 038–040 y [procedimiento de activación, recuperación y portabilidad](docs/20-acceso-por-tarea-y-passkeys.md); ADR 004 separa contratos de aplicación del adaptador PostgreSQL/WebAuthn. Índices de referencias MFA para retirar llaves y borrar desafíos sin recorridos completos de las tablas.
+- Actualización de dependencias Go/frontend y validación CI de PRs apilados.
+
 ## En desarrollo — hardening inmediato
 
 - Go 1.26.12 y dependencias Brotli/Compress corregidas según los hallazgos de govulncheck.

@@ -48,7 +48,7 @@ func CORS(allowedOrigin string) fiber.Handler {
 		// cerrada desde afuera. En producción frontend y API comparten origen y
 		// no haría falta; en desarrollo, con VITE_API_URL apuntando a otro
 		// puerto, sí.
-		ExposeHeaders: HeaderMotivoSesion,
+		ExposeHeaders: HeaderMotivoSesion + "," + HeaderMFARequerida,
 	})
 }
 
