@@ -3,7 +3,7 @@ info:
   title: SGRC — Sistema de Gestión y Reserva de Computadoras Educativas
   version: "1.22.0"
   description: |
-    Contrato en desarrollo sobre v1.22.0, con hardening y migraciones hasta 039.
+    Contrato en desarrollo sobre v1.22.0, con hardening y migraciones hasta 040.
     Actualizar una instalación es un paso separado de publicar esta versión.
     API mono-institucional para gestión de inventario y reservas de equipos
     informáticos. Monolito modular — un solo servicio, un solo dominio de datos.

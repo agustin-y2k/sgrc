@@ -1,6 +1,6 @@
 # Acceso por tarea y passkeys
 
-Esta etapa aplica las migraciones **038 y 039**, después del [hardening inmediato](19-hardening-inmediato.md). Incorpora permisos explícitos y MFA obligatorio para `ADMIN`, `OPERADOR` y `AUDITOR`, tanto en navegador como en clientes API. La contraseña o Google son el primer paso; el acceso privilegiado exige además una passkey con verificación del usuario.
+Esta etapa aplica las migraciones **038 a 040**, después del [hardening inmediato](19-hardening-inmediato.md). Incorpora permisos explícitos y MFA obligatorio para `ADMIN`, `OPERADOR` y `AUDITOR`, tanto en navegador como en clientes API. La contraseña o Google son el primer paso; el acceso privilegiado exige además una passkey con verificación del usuario. La 040 indexa las referencias de desafíos y sesiones para los borrados en cascada y el retiro de llaves.
 
 ## Perfiles
 
@@ -30,7 +30,7 @@ El catálogo cerrado de `internal/shared/autorizacion` decide cada permiso en se
 1. Completar primero el procedimiento de roles y sesiones de la etapa anterior. Preparar backup recuperable, imágenes anteriores y una ventana de mantenimiento.
 2. Verificar `FRONTEND_ORIGIN`: un único origen HTTPS con el dominio definitivo, sin rutas, usuario, parámetros ni fragmentos. En desarrollo se permite `http://localhost:puerto`. WebAuthn no admite una IP como RP ID; el servidor rechaza esa configuración al iniciar.
 3. Identificar a los administradores vigentes y coordinar su primer enrolamiento. **El primer registro confía en una autenticación primaria de menos de cinco minutos**; realizar esa transición con cuentas revisadas y contraseñas seguras. Las sesiones antiguas sin MFA no pueden ejecutar operaciones privilegiadas después de actualizar.
-4. Detener API y frontend, ejecutar `make migrate` y verificar que 038/039 finalizaron. La API comprueba la versión y no migra al iniciar. Recrear API y frontend con la nueva versión.
+4. Detener API y frontend, ejecutar `make migrate` y verificar que 038–040 finalizaron. La API comprueba la versión y no migra al iniciar. Recrear API y frontend con la nueva versión.
 5. Ingresar con la contraseña o Google; cambiar primero cualquier contraseña temporal. Registrar una llave usando el dispositivo o gestor compatible, guardar los diez códigos mostrados una sola vez y confirmar su custodia fuera del navegador.
 6. Desde **Mi cuenta**, agregar una segunda llave independiente y comprobar el ingreso con ella. El máximo es diez por cuenta; no se permite borrar la última.
 7. Asignar OPERADOR/AUDITOR según responsabilidades. Cada cuenta privilegiada debe completar su propio enrolamiento. Verificar entregas, lectura de auditoría, denegación de acceso a secretos y cierre de sesión con cuentas de prueba.

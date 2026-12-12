@@ -2,7 +2,7 @@
 
 Esta versión introduce las migraciones **036 y 037** y cambia el contrato de autenticación del navegador. Una instalación anterior requiere el procedimiento de transición; reiniciar el contenedor no prepara los roles nuevos. No se modifican las migraciones históricas.
 
-La etapa posterior agrega 038/039 y MFA obligatorio para perfiles privilegiados: aplicar también [acceso por tarea y passkeys](20-acceso-por-tarea-y-passkeys.md) antes de publicar la versión combinada.
+La etapa posterior agrega 038–040 y MFA obligatorio para perfiles privilegiados: aplicar también [acceso por tarea y passkeys](20-acceso-por-tarea-y-passkeys.md) antes de publicar la versión combinada.
 
 ## Cambios implementados
 
