@@ -897,12 +897,10 @@ CONSTRAINT ux_equipo_cuenta_usuario UNIQUE (equipo_id, usuario_normalizado)
 > el mismo `.env`. Quién puede ver cada contraseña es control de acceso y vive
 > en la aplicación, no acá.
 
-> **`visibilidad` es de la CUENTA y no se deduce del privilegio.** Puede haber
-> una cuenta de administrador que todo el mundo usa —la máquina del taller
-> donde hay que instalar cosas— y una cuenta común que solo administración debe
-> abrir; deducir una de la otra se equivocaría en los dos sentidos. Lo que
-> oculta es la **contraseña**, nunca la cuenta ni su privilegio: esconderlas
-> haría que el inventario mienta por omisión.
+> **Las cuentas administrativas deben ser `SOLO_ADMIN`.** La migración 036
+> restringe las filas anteriores y agrega un CHECK que impide publicarlas. Las
+> cuentas comunes pueden reservarse también. La contraseña se revela por separado
+> y se audita; la existencia de la cuenta y su privilegio siguen siendo visibles.
 
 > **`clase` es texto libre**, por el mismo criterio que `equipo.tipo`: "local" y
 > "Microsoft" no agotan nada. Una escuela que corre RedHat tiene cuentas de

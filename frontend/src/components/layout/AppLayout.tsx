@@ -208,9 +208,17 @@ export function AppLayout() {
   const afuera = useAfuera(esAdmin && !user?.debeCambiarPassword)
   const enlaces = esAdmin ? [...ENLACES, ENLACE_APROBACION] : ENLACES
 
-  function handleLogout() {
-    logout()
-    navigate("/login", { replace: true })
+  const [errorDeSalida, setErrorDeSalida] = useState<string | null>(null)
+  async function handleLogout() {
+    setErrorDeSalida(null)
+    try {
+      await logout()
+      navigate("/login", { replace: true })
+    } catch {
+      setErrorDeSalida(
+        "No se pudo cerrar la sesión. Revisá tu conexión y volvé a intentar."
+      )
+    }
   }
 
   // Navegar cierra el menú del teléfono: si quedara abierto, taparía la
@@ -241,6 +249,11 @@ export function AppLayout() {
   if (user?.debeCambiarPassword) {
     return (
       <div className="flex min-h-svh flex-col">
+        {errorDeSalida && (
+          <p role="alert" className="p-4 text-sm">
+            {errorDeSalida}
+          </p>
+        )}
         <header className="flex items-center justify-between border-b p-4">
           <p className="font-semibold">SGRC</p>
           <div className="flex items-center gap-2">
@@ -268,6 +281,11 @@ export function AppLayout() {
 
   return (
     <div className="flex min-h-svh flex-col">
+      {errorDeSalida && (
+        <p role="alert" className="p-4 text-sm">
+          {errorDeSalida}
+        </p>
+      )}
       {/* Sticky: en las pantallas con listados largos, volver al menú
           obligaba a subir hasta el principio de la página. */}
       <header className="bg-superficie/90 border-border sticky top-0 z-20 border-b backdrop-blur">

@@ -7,6 +7,7 @@ x-etiquetas-sgrc: &etiquetas-sgrc
 
 services:
   sgrc-app:
+    image: sgrc-app:${SGRC_IMAGE_TAG:-local}
     build: .
     read_only: true
     cap_drop: [ALL]
@@ -42,17 +43,19 @@ services:
       POSTGRES_HOST: ${POSTGRES_HOST:-}
       POSTGRES_PORT: ${POSTGRES_PORT:-}
       POSTGRES_DB: ${POSTGRES_DB:-}
-      POSTGRES_USER: ${POSTGRES_USER:-}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_USER: ${DB_APP_USER:-sgrc_runtime}
+      POSTGRES_PASSWORD: ${DB_APP_PASSWORD:-}
+      DATABASE_URL: ${APP_DATABASE_URL:-}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
+      POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
 
       JWT_SECRET: ${JWT_SECRET:-}
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-}
       JWT_REMEMBER_TTL: ${JWT_REMEMBER_TTL:-}
       OUTBOX_SECRET: ${OUTBOX_SECRET:-}
       CUENTAS_SECRET: ${CUENTAS_SECRET:-}
-
-      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
-      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      CUENTAS_SECRET_ANTERIORES_JSON: ${CUENTAS_SECRET_ANTERIORES_JSON:-}
+      OUTBOX_SECRET_ANTERIORES_JSON: ${OUTBOX_SECRET_ANTERIORES_JSON:-}
 
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
@@ -87,8 +90,8 @@ services:
     # pasa por /api falla.
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     # Sin `ports`: en producción el único camino hasta la API es
     # cloudflared → nginx, por la red interna. Publicarlo al host abría un
     # atajo desde la LAN de la escuela que se saltea el túnel, y con él la
@@ -98,6 +101,86 @@ services:
     labels: *etiquetas-sgrc
     networks:
       - sgrc-net
+
+  # Operación explícita: la API nunca recibe credenciales del migrador.
+  migrate:
+    image: sgrc-app:${SGRC_IMAGE_TAG:-local}
+    build: .
+    command: ["migrate", "up"]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-}
+      POSTGRES_USER: ${DB_MIGRATOR_USER:-sgrc_migrator}
+      POSTGRES_PASSWORD: ${DB_MIGRATOR_PASSWORD:-}
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:-}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
+      POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
+      DB_OWNER_ROLE: ${DB_OWNER_ROLE:-sgrc_owner}
+      DB_APP_USER: ${DB_APP_USER:-sgrc_runtime}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [sgrc-net]
+
+  bootstrap-admin:
+    image: sgrc-app:${SGRC_IMAGE_TAG:-local}
+    build: .
+    profiles: [operacion]
+    command: ["bootstrap-admin"]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-}
+      POSTGRES_USER: ${DB_APP_USER:-sgrc_runtime}
+      POSTGRES_PASSWORD: ${DB_APP_PASSWORD:-}
+      DATABASE_URL: ${APP_DATABASE_URL:-}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
+      POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [sgrc-net]
+
+  # Sólo se ejecuta al preparar roles o adoptar una base existente.
+  db-admin:
+    image: sgrc-app:${SGRC_IMAGE_TAG:-local}
+    build: .
+    profiles: [operacion]
+    entrypoint: ["/sgrc-app", "db"]
+    command: ["provision"]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-}
+      POSTGRES_USER: ${POSTGRES_USER:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      DATABASE_URL: ${ADMIN_DATABASE_URL:-}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
+      POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
+      DB_OWNER_ROLE: ${DB_OWNER_ROLE:-sgrc_owner}
+      DB_MIGRATOR_USER: ${DB_MIGRATOR_USER:-sgrc_migrator}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:-}
+      DB_APP_USER: ${DB_APP_USER:-sgrc_runtime}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [sgrc-net]
 
   # nginx sirve la SPA compilada y proxea /api hacia sgrc-app (ver
   # frontend/nginx.conf). Es el único servicio que el túnel expone: todo

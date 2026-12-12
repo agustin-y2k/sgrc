@@ -16,8 +16,11 @@ import (
 // cero acceso directo a Postgres ni a argon2/JWT desde acá (eso ya está
 // resuelto en application/ e infrastructure/).
 type Handler struct {
-	svc     *application.Service
-	auditor audit.Auditor
+	sesiones     application.GestorSesiones
+	cookieSesion string
+	cookieSegura bool
+	svc          *application.Service
+	auditor      audit.Auditor
 	// googleClientID solo se usa para publicarlo en GET /api/auth/config, que es
 	// de donde el frontend lo lee para dibujar el botón de Google.
 	googleClientID string
@@ -87,10 +90,11 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		return mapearError(err)
 	}
 
-	return c.JSON(loginResponse{
-		Token:               res.Token,
-		DebeCambiarPassword: res.DebeCambiarPassword,
-	})
+	token, err := h.publicarSesion(c, res.Token, false)
+	if err != nil {
+		return err
+	}
+	return c.JSON(loginResponse{Token: token, DebeCambiarPassword: res.DebeCambiarPassword})
 }
 
 // GET /api/auth/config — pública, sin autenticar.
@@ -151,10 +155,11 @@ func (h *Handler) LoginConGoogle(c *fiber.Ctx) error {
 		return mapearError(err)
 	}
 
-	return c.JSON(loginResponse{
-		Token:               res.Token,
-		DebeCambiarPassword: res.DebeCambiarPassword,
-	})
+	token, err := h.publicarSesion(c, res.Token, false)
+	if err != nil {
+		return err
+	}
+	return c.JSON(loginResponse{Token: token, DebeCambiarPassword: res.DebeCambiarPassword})
 }
 
 // POST /api/auth/google/registro — autorregistro con cuenta de Google.
@@ -214,6 +219,13 @@ func (h *Handler) ActualizarMisDatos(c *fiber.Ctx) error {
 		"apellido": u.Apellido,
 	})
 
+	if h.sesiones != nil {
+		// Editar el nombre no prolonga la sesión ni necesita otra credencial.
+		token = middleware.TokenSesion(c, h.cookieSesion)
+		if h.esNavegador(c) {
+			token = h.sesiones.TokenCSRF(token)
+		}
+	}
 	return c.JSON(actualizarMisDatosResponse{Usuario: toUsuarioResponse(u), Token: token})
 }
 
@@ -236,6 +248,10 @@ func (h *Handler) CambiarPassword(c *fiber.Ctx) error {
 	// El token viejo sigue diciendo debeCambiarPassword=true, así que el cliente
 	// tiene que reemplazarlo por este o quedaría bloqueado por su propio cambio
 	// exitoso (RF-01.6).
+	token, err = h.publicarSesion(c, token, true)
+	if err != nil {
+		return err
+	}
 	return c.JSON(cambiarPasswordResponse{Token: token})
 }
 

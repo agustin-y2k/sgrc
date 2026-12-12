@@ -174,8 +174,12 @@ func TestSeedAdmin_NoDuplicaPorLaCajaDelCorreo(t *testing.T) {
 	if err := seedAdminSiHaceFalta(ctx, pool, entorno(map[string]string{
 		"SEED_ADMIN_EMAIL":    "Admin@Escuela.test",
 		"SEED_ADMIN_PASSWORD": "otra.password.larga.2026",
-	})); err != nil {
-		t.Fatalf("segundo sembrado con otra caja: %v", err)
+	})); err == nil {
+		t.Fatal("el bootstrap no debe reactivar una cuenta dada de baja")
+	}
+	var estado string
+	if err := pool.QueryRow(ctx, `SELECT estado FROM usuario WHERE lower(email)='admin@escuela.test'`).Scan(&estado); err != nil || estado != "BAJA" {
+		t.Fatalf("la cuenta debe seguir en BAJA: %v", err)
 	}
 
 	var cuantos int

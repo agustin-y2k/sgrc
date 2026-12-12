@@ -13,7 +13,7 @@ import (
 )
 
 var variablesBackendCompose = strings.Fields(`POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD
- JWT_SECRET JWT_ACCESS_TTL JWT_REMEMBER_TTL OUTBOX_SECRET CUENTAS_SECRET SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
+ JWT_SECRET JWT_ACCESS_TTL JWT_REMEMBER_TTL OUTBOX_SECRET CUENTAS_SECRET OUTBOX_SECRET_ANTERIORES_JSON CUENTAS_SECRET_ANTERIORES_JSON POSTGRES_SSLMODE POSTGRES_SSLROOTCERT
  FRONTEND_ORIGIN TRUSTED_PROXIES APP_PORT APP_TIMEZONE GOOGLE_CLIENT_ID GOOGLE_DOMINIOS_PERMITIDOS
  SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASSWORD SMTP_FROM SMTP_FROM_NAME LICENCIAS_HORA_AVISO
  LICENCIAS_INTERVALO_MINUTOS RETIRO_GRACIA_MINUTOS CIERRE_JORNADA PING_URL_RESERVAS_VENCIDAS
@@ -47,7 +47,7 @@ func resolverComposeAislado(t *testing.T, local, desarrollo, opcionalesVacias bo
 			t.Fatal(err)
 		}
 	}
-	variables := append(append([]string{}, variablesBackendCompose...), "TUNNEL_TOKEN", "GRAFANA_PASSWORD", "DOCENTE_EMAIL", "DOCENTE_PASSWORD", "ANIO", "CANTIDAD_EQUIPOS", "CANARIO_DE_AISLAMIENTO")
+	variables := append(append([]string{}, variablesBackendCompose...), "TUNNEL_TOKEN", "GRAFANA_PASSWORD", "DOCENTE_EMAIL", "DOCENTE_PASSWORD", "ANIO", "CANTIDAD_EQUIPOS", "CANARIO_DE_AISLAMIENTO", "DB_OWNER_ROLE", "DB_MIGRATOR_USER", "DB_MIGRATOR_PASSWORD", "DB_APP_USER", "DB_APP_PASSWORD", "APP_DATABASE_URL", "MIGRATION_DATABASE_URL", "ADMIN_DATABASE_URL", "SEED_ADMIN_EMAIL", "SEED_ADMIN_PASSWORD")
 	var elegidas map[string]string
 	for _, nombre := range []string{".env", ".env.local"} {
 		prefijo := "produccion"
@@ -115,7 +115,7 @@ func TestCompose_AislaVariablesPorServicio(t *testing.T) {
 				nombre = tc.nombre + "-opcionales-vacias"
 			}
 			t.Run(nombre, func(t *testing.T) {
-				perfiles := []string{"observabilidad"}
+				perfiles := []string{"observabilidad", "operacion"}
 				if tc.tunel {
 					perfiles = append(perfiles, "tunel")
 				}
@@ -135,10 +135,31 @@ func TestCompose_AislaVariablesPorServicio(t *testing.T) {
 				for _, clave := range variablesBackendCompose {
 					esperadas["sgrc-app"][clave] = valores[clave]
 				}
+
+				esperadas["sgrc-app"]["POSTGRES_USER"] = valores["DB_APP_USER"]
+				esperadas["sgrc-app"]["POSTGRES_PASSWORD"] = valores["DB_APP_PASSWORD"]
+				esperadas["sgrc-app"]["DATABASE_URL"] = valores["APP_DATABASE_URL"]
+				conexion := func(usuario, password, url string) map[string]string {
+					m := map[string]string{"POSTGRES_USER": usuario, "POSTGRES_PASSWORD": password, "DATABASE_URL": url}
+					for _, k := range []string{"POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_DB", "POSTGRES_SSLMODE", "POSTGRES_SSLROOTCERT"} {
+						m[k] = valores[k]
+					}
+					return m
+				}
+				esperadas["migrate"] = conexion(valores["DB_MIGRATOR_USER"], valores["DB_MIGRATOR_PASSWORD"], valores["MIGRATION_DATABASE_URL"])
+				esperadas["migrate"]["DB_OWNER_ROLE"] = valores["DB_OWNER_ROLE"]
+				esperadas["migrate"]["DB_APP_USER"] = valores["DB_APP_USER"]
+				esperadas["bootstrap-admin"] = conexion(valores["DB_APP_USER"], valores["DB_APP_PASSWORD"], valores["APP_DATABASE_URL"])
+				esperadas["bootstrap-admin"]["SEED_ADMIN_EMAIL"] = valores["SEED_ADMIN_EMAIL"]
+				esperadas["bootstrap-admin"]["SEED_ADMIN_PASSWORD"] = valores["SEED_ADMIN_PASSWORD"]
+				esperadas["db-admin"] = conexion(valores["POSTGRES_USER"], valores["POSTGRES_PASSWORD"], valores["ADMIN_DATABASE_URL"])
+				for _, k := range []string{"DB_OWNER_ROLE", "DB_MIGRATOR_USER", "DB_MIGRATOR_PASSWORD", "DB_APP_USER", "DB_APP_PASSWORD"} {
+					esperadas["db-admin"][k] = valores[k]
+				}
 				if tc.local {
 					esperadas["dozzle"]["DOZZLE_FILTER"] = "label=com.docker.compose.project=sgrc-local"
 				}
-				for _, nombre := range []string{"cloudflared", "seed-datos", "sgrc-app", "postgres", "frontend", "prometheus", "grafana", "dozzle"} {
+				for _, nombre := range []string{"cloudflared", "seed-datos", "sgrc-app", "postgres", "migrate", "db-admin", "bootstrap-admin", "frontend", "prometheus", "grafana", "dozzle"} {
 					servicio, ok := config.Services[nombre]
 					if !ok {
 						if (nombre == "cloudflared" && !tc.tunel) || (nombre == "seed-datos" && !tc.desarrollo) {

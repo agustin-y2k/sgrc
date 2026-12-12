@@ -8,11 +8,7 @@ import { getToken } from "@/lib/token-store"
 
 // ── Mis datos ─────────────────────────────────────────────────────────
 
-/**
- * Cambia el propio nombre y apellido. Devuelve un token nuevo: el actual
- * lleva el nombre viejo en los claims (ver ActualizarMisDatos en
- * internal/auth/application/service_perfil.go).
- */
+/** Cambia el nombre sin renovar el plazo absoluto de la sesión. */
 export function actualizarMisDatos(req: ActualizarMisDatosRequest) {
   return apiFetch<ActualizarMisDatosResponse>("/api/mi-perfil", {
     method: "PATCH",
@@ -22,27 +18,18 @@ export function actualizarMisDatos(req: ActualizarMisDatosRequest) {
 
 // ── Foto de perfil ────────────────────────────────────────────────────
 
-/**
- * Descarga la foto de alguien, autenticada.
- *
- * Va por fetch y devuelve el Blob en vez de una URL para un <img src>, y ese
- * es el punto: el token vive en localStorage, y una etiqueta <img> no manda
- * ningún header. Con la URL pelada el pedido llegaba sin autenticar a una
- * ruta que exige estarlo, así que TODA foto daba 401 y el avatar caía a las
- * iniciales — silenciosamente, porque el fallback se ve intencional.
- *
- * Tampoco se resuelve mandando el token en la query: nginx registra la URL
- * completa en su log de acceso, así que cada carga de página dejaría un JWT
- * escrito en disco.
- *
- * `version` no viaja al servidor: solo entra en la clave de caché de quien
- * llama, para que cambiar la foto propia no siga mostrando la vieja.
- */
+/** Descarga la foto con la cookie de sesión y conserva el tratamiento de 401. */
 export async function descargarFoto(usuarioId: string): Promise<Blob | null> {
   const token = getToken()
   const respuesta = await fetch(
     `${import.meta.env.VITE_API_URL ?? ""}/api/auth/usuarios/${usuarioId}/foto`,
-    { headers: token ? { Authorization: `Bearer ${token}` } : undefined }
+    {
+      credentials: "include",
+      headers: {
+        "X-SGRC-Client": "browser",
+        ...(token ? { "X-CSRF-Token": token } : {}),
+      },
+    }
   )
   // 404 es "esa persona no subió foto", que es el caso más común y una
   // RESPUESTA, no una falla. Devolverlo como null y no como excepción es lo
@@ -66,7 +53,8 @@ export async function subirMiFoto(archivo: Blob) {
   const token = getToken()
   const respuesta = await fetch(`${import.meta.env.VITE_API_URL ?? ""}/api/mi-foto`, {
     method: "PUT",
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    credentials: "include",
+    headers: { "X-SGRC-Client": "browser", ...(token ? { "X-CSRF-Token": token } : {}) },
     body: cuerpo,
   })
   await exigirRespuestaExitosa(respuesta, token)

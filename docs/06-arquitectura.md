@@ -1,5 +1,10 @@
 # Arquitectura del Sistema — SGRC
 
+> Actualización de hardening: las migraciones 036/037 requieren roles separados,
+> migrador y bootstrap explícitos. Para esta transición y los nuevos comandos,
+> prevalece [Hardening inmediato](19-hardening-inmediato.md).
+
+
 ## 1. Criterio de diseño
 
 **Monolito modular con límites de dominio explícitos.** Un solo binario Go y un solo Postgres, organizados en paquetes internos que se comunican solo a través de interfaces — ningún paquete importa `domain/` de otro directamente. Para el volumen de uso real (una sola institución, decenas de usuarios, un servidor con recursos acotados) no se justifica la complejidad operativa de microservicios (mensajería entre procesos, bases de datos separadas, orquestación). Los límites de paquete se mantienen igual de estrictos que si fueran servicios separados, de forma que el sistema quede preparado para dividirse en microservicios el día que el volumen de uso lo justifique (por ejemplo, si el proyecto crece a más de una institución), sin tener que reescribir la lógica de dominio.
@@ -8,14 +13,14 @@
 
 | Paquete | Responsabilidad |
 |---|---|
-| `internal/auth` | Usuarios, JWT, aprobación de cuentas docentes |
+| `internal/auth` | Usuarios, sesiones revocables y aprobación de cuentas docentes |
 | `internal/academic` | Ciclos lectivos, cursos, materias, DocenteMateria, clonado y carga masiva |
 | `internal/inventory` | Carros, equipos, incidencias, licencias |
 | `internal/reservation` | Reservas, solapamiento, recurrencias, bloqueo, job de vencimiento |
 | `internal/notification` | Notificaciones internas y las copias por email de algunas de ellas (RF-05.8) |
 | `internal/reporting` | Estadísticas y reportes: queries agregadas directas para el ciclo activo + snapshot histórico permanente calculado al archivar |
 | `internal/availability` | Horario de guardia de los Admin y jornada de la institución — cálculo de "disponible ahora" y de si el mostrador está atendido (RF-07.6) |
-| `internal/shared/middleware` | JWT + verificación de cuenta, RBAC, rate limiting, headers de seguridad |
+| `internal/shared/middleware` | Sesiones y verificación de cuenta, CSRF, RBAC, rate limiting y headers de seguridad |
 | `internal/shared/eventbus` | Outbox PostgreSQL y bus de pruebas (ver §4) |
 | `internal/shared/security` | Hash y verificación de contraseñas (`argon2id`), en un solo lugar |
 | `internal/shared/email` | Envío por SMTP (`net/smtp`, texto plano). Está en `shared/` porque lo usan dos: `notification` para los avisos y `auth` —indirectamente, vía evento— para el código de recuperación. Arma el mensaje a mano, y esa lista de cabeceras es deliberada: `From` igual a la cuenta que autentica (lo exige Gmail y es lo que alinea DMARC), `Auto-Submitted` para que ningún autorespondedor conteste, `Message-ID` propio —Gmail lo agrega si falta, pero cualquier otro SMTP deja salir el mensaje sin él y para varios filtros eso solo ya es señal de correo automático mal armado— y texto plano, sin HTML ni imágenes, que no tiene ratio que penalizar |
@@ -348,7 +353,7 @@ institución permitiría falsificar el header con la IP real del cliente
 |---|---|
 | **Monolito modular, no monolito plano** | Los límites de paquete vía interfaces se mantienen aunque corran en el mismo proceso — permite extraer a servicios separados sin reescribir lógica el día que haga falta, y documenta criterio de diseño real. |
 | **Outbox PostgreSQL sin un message broker externo** | Eventos y avisos durables usando la base existente; consumers y workers coordinados por transacciones. |
-| **JWT HS256** | Un solo proceso firma y verifica el token — un secreto simétrico cumple esa función sin la gestión de un par de claves asimétricas. Si en el futuro varios procesos necesitaran verificar sin llamar a `auth` por red, se puede pasar a RS256 sin tocar el resto del sistema. |
+| **Sesiones opacas revocables** | Cookie HttpOnly para navegador y credencial explícita para API; sólo se persiste el hash. La sesión y el estado actual de cuenta se verifican por request. El resultado JWT del servicio queda interno. Ver `19-hardening-inmediato.md`. |
 | **Reporting con queries agregadas directas para el ciclo activo, sin CQRS continuo** | A esta escala (una institución, decenas de usuarios) no hay volumen que justifique un read-model sincronizado por eventos. La única excepción es un snapshot agregado (`historico_uso_equipo`/`historico_uso_docente`) calculado **una sola vez, al archivar un ciclo lectivo** — porque el detalle de reservas de ese ciclo se borra físicamente en el mismo paso (ver `01-requisitos.md` RF-02.4 y `07-modelo-datos.md` §3). |
 | **PostgreSQL único, FKs reales** | Toda referencia entre tablas es una foreign key real — integridad referencial completa, sin el costo de mantener bases de datos separadas. |
 | **Imágenes Docker desde `scratch`** | Binario Go estático + imagen `scratch` = ~10–15 MB, sin shell, sin librerías extra, superficie de ataque mínima. El proceso corre como `USER 65532` (no root) y el `HEALTHCHECK` lo hace el propio binario contra su `/health`, porque en `scratch` no hay `curl` con el que armarlo desde afuera. El costo de `scratch` es que **el binario no puede dar por sentado nada del sistema de archivos**: la zona horaria se embebe importando `time/tzdata` en `cmd/main.go`, y los certificados raíz se copian a `/etc/ssl/certs/ca-certificates.crt` desde la etapa de build. Sin esos dos, el proceso arranca igual y falla más tarde y lejos — sin CAs, el ingreso con Google devuelve 500 y los correos no salen (ver `Dockerfile`). |

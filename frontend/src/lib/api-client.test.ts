@@ -59,7 +59,7 @@ describe("apiFetch", () => {
     })
   })
 
-  it("adjunta el header Authorization cuando hay token guardado", async () => {
+  it("adjunta CSRF y envía cookies sin publicar una credencial bearer", async () => {
     vi.spyOn(tokenStore, "getToken").mockReturnValue("un-token")
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}))
     vi.stubGlobal("fetch", fetchMock)
@@ -67,7 +67,10 @@ describe("apiFetch", () => {
     await apiFetch("/api/algo")
 
     const [, init] = fetchMock.mock.calls[0]
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer un-token")
+    expect((init.headers as Record<string, string>)["X-CSRF-Token"]).toBe("un-token")
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined()
+    expect(init.credentials).toBe("include")
+    expect((init.headers as Record<string, string>)["X-SGRC-Client"]).toBe("browser")
   })
 
   it("no adjunta Authorization cuando no hay token", async () => {

@@ -99,8 +99,10 @@ type CuentaVigente func(ctx context.Context, usuarioID string) (EstadoDeCuenta, 
 // secreto con el que se verifica la firma, y la consulta que dice si la
 // cuenta sigue habilitada.
 type Autenticacion struct {
-	Secret  []byte
-	Vigente CuentaVigente
+	Secret       []byte
+	Vigente      CuentaVigente
+	Sesiones     VerificadorSesion
+	CookieNombre string
 }
 
 // Requerida valida el Bearer token, exige que la cuenta siga habilitada, que
@@ -149,27 +151,39 @@ func (a Autenticacion) validador() func(*fiber.Ctx) error {
 			return fiber.NewError(fiber.StatusInternalServerError, "verificación de cuenta no configurada")
 		}
 
-		header := c.Get("Authorization")
-		if !strings.HasPrefix(header, "Bearer ") {
-			return sesionRechazada(c, MotivoInvalida, "falta el token")
-		}
-		tokenStr := strings.TrimPrefix(header, "Bearer ")
-		if tokenStr == "" {
-			return sesionRechazada(c, MotivoInvalida, "falta el token")
-		}
-
-		claims := &Claims{}
-		token, err := jwt.ParseWithClaims(tokenStr, claims, func(*jwt.Token) (any, error) {
-			return a.Secret, nil
-		}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
-		if err != nil || !token.Valid {
-			// Vencido y falsificado son el mismo 401, pero no la misma
-			// situación: lo primero le pasa a todo el mundo todos los días y lo
-			// segundo no debería pasar nunca.
-			if errors.Is(err, jwt.ErrTokenExpired) {
-				return sesionRechazada(c, MotivoExpirada, "la sesión venció")
+		var claims *Claims
+		if a.Sesiones != nil {
+			var err error
+			claims, err = a.Sesiones.Validar(c.UserContext(), TokenSesion(c, a.CookieNombre))
+			if errors.Is(err, ErrSesionNoVigente) {
+				return sesionRechazada(c, MotivoExpirada, "la sesión venció o se cerró; volvé a ingresar")
 			}
-			return sesionRechazada(c, MotivoInvalida, "token inválido o expirado")
+			if err != nil || claims == nil {
+				return fiber.NewError(fiber.StatusServiceUnavailable, "no se pudo verificar la sesión")
+			}
+		} else {
+			header := c.Get("Authorization")
+			if !strings.HasPrefix(header, "Bearer ") {
+				return sesionRechazada(c, MotivoInvalida, "falta el token")
+			}
+			tokenStr := strings.TrimPrefix(header, "Bearer ")
+			if tokenStr == "" {
+				return sesionRechazada(c, MotivoInvalida, "falta el token")
+			}
+
+			claims = &Claims{}
+			token, err := jwt.ParseWithClaims(tokenStr, claims, func(*jwt.Token) (any, error) {
+				return a.Secret, nil
+			}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
+			if err != nil || !token.Valid {
+				// Vencido y falsificado son el mismo 401, pero no la misma
+				// situación: lo primero le pasa a todo el mundo todos los días y lo
+				// segundo no debería pasar nunca.
+				if errors.Is(err, jwt.ErrTokenExpired) {
+					return sesionRechazada(c, MotivoExpirada, "la sesión venció")
+				}
+				return sesionRechazada(c, MotivoInvalida, "token inválido o expirado")
+			}
 		}
 
 		// La firma solo prueba que el token lo emitimos nosotros, no que siga

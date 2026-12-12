@@ -130,7 +130,7 @@ export type ActualizarMisDatosRequest = {
 
 /**
  * El token viene en la respuesta porque el anterior lleva el nombre viejo en
- * los claims: hay que reemplazarlo para que deje de mentir.
+ * la credencial: el navegador conserva sólo el token CSRF asociado a su cookie.
  */
 export type ActualizarMisDatosResponse = {
   usuario: Usuario

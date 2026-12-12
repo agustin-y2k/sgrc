@@ -12,6 +12,9 @@ import (
 // y el síntoma es un error de conexión que no menciona la contraseña por
 // ningún lado.
 func TestBuildDSN_EscapaCaracteresReservadosDeLaContraseña(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("POSTGRES_SSLMODE", "disable")
+	t.Setenv("POSTGRES_SSLROOTCERT", "")
 	t.Setenv("POSTGRES_HOST", "postgres")
 	t.Setenv("POSTGRES_PORT", "5432")
 	t.Setenv("POSTGRES_DB", "sgrc_db")
@@ -29,6 +32,9 @@ func TestBuildDSN_EscapaCaracteresReservadosDeLaContraseña(t *testing.T) {
 }
 
 func TestBuildDSN_CasoSimple(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("POSTGRES_SSLMODE", "disable")
+	t.Setenv("POSTGRES_SSLROOTCERT", "")
 	t.Setenv("POSTGRES_HOST", "postgres")
 	t.Setenv("POSTGRES_PORT", "5432")
 	t.Setenv("POSTGRES_DB", "sgrc_db")
@@ -37,6 +43,17 @@ func TestBuildDSN_CasoSimple(t *testing.T) {
 
 	if dsn := buildDSN(); dsn != "postgres://sgrc_app:secreto@postgres:5432/sgrc_db?sslmode=disable" {
 		t.Errorf("DSN mal armado: %s", dsn)
+	}
+}
+
+func TestBuildDSN_ConexionExternaVerificaTLSporDefecto(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://runtime:p%40ss@proveedor.example/base")
+	if dsn := buildDSN(); dsn != "postgres://runtime:p%40ss@proveedor.example/base?sslmode=verify-full" {
+		t.Fatalf("la URL externa debe verificar la identidad TLS")
+	}
+	t.Setenv("DATABASE_URL", "postgres://runtime:p%40ss@localhost/base?sslmode=disable")
+	if dsn := buildDSN(); dsn != "postgres://runtime:p%40ss@localhost/base?sslmode=disable" {
+		t.Fatal("una decisión explícita de transporte debe conservarse")
 	}
 }
 

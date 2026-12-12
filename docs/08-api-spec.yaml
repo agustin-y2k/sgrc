@@ -3,7 +3,7 @@ info:
   title: SGRC — Sistema de Gestión y Reserva de Computadoras Educativas
   version: "1.22.0"
   description: |
-    Contrato de la versión v1.22.0, con migraciones hasta 035.
+    Contrato en desarrollo sobre v1.22.0, con hardening y migraciones hasta 037.
     Actualizar una instalación es un paso separado de publicar esta versión.
     API mono-institucional para gestión de inventario y reservas de equipos
     informáticos. Monolito modular — un solo servicio, un solo dominio de datos.
@@ -46,20 +46,25 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
+      bearerFormat: opaque
       description: |
-        JWT propio del sistema, emitido por `/api/auth/login` o `/api/auth/google`.
-        Se exige HS256 y un `exp` vigente; otros algoritmos HMAC o la ausencia
-        de expiración se rechazan antes de consultar el estado de la cuenta.
-
-        **Todo 401 por sesión trae el header `X-Sesion-Motivo`** diciendo por
-        qué no valió el token: `expirada` (venció por su `exp`), `invalida`
-        (firma, algoritmo o formato), `revocada` (la cuenta ya no está
-        habilitada) o `password-cambiada` (el token es anterior al último
-        cambio de contraseña). Los cuatro son 401 y en los cuatro hay que
-        descartar el token; el motivo sirve para decidir qué se le dice a la
-        persona: un vencimiento no se anuncia, una sesión cerrada desde afuera
-        sí. Va en `Access-Control-Expose-Headers`. Ver `09-seguridad-rbac.md` §4.
+        Credencial opaca revocable para clientes API, emitida por login sin
+        Origin, cookie ni marcador de navegador. Se presenta en Authorization:
+        Bearer. Los JWT internos del servicio no autorizan requests HTTP.
+        Un 401 puede indicar X-Sesion-Motivo: expirada (incluye revocación
+        individual o credencial desconocida), revocada (cuenta deshabilitada)
+        o password-cambiada (versión anterior al cambio de contraseña).
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: __Host-sgrc_session
+      description: |
+        Cookie de navegador HttpOnly, Secure, SameSite=Strict y Path=/, sin
+        Domain. Para HTTP en loopback se usa sgrc_session_local. Las escrituras
+        requieren Origin igual a FRONTEND_ORIGIN y X-CSRF-Token, salvo login,
+        registro y recuperación públicos, que igualmente verifican Origin.
+        X-SGRC-Client: browser solicita este transporte; un login con Origin
+        también lo recibe aunque omita ese marcador.
 
   # Paginación (internal/shared/paginacion). Solo la usan los listados que
   # crecen con el uso: reservas, notificaciones, usuarios, el buzón y el
@@ -346,16 +351,26 @@ components:
           type: boolean
           default: false
           description: |
-            "Mantener la sesión iniciada" (RF-01.13). Con `true` el token se
-            firma con `JWT_REMEMBER_TTL` (30 días por defecto) en vez de
-            `JWT_ACCESS_TTL`; el resto de los claims es idéntico. Ausente o
-            `false` = sesión normal: la larga se pide explícitamente.
+            Solicita recordar la sesión. Máximos absolutos: 12 horas normal,
+            7 días recordada, 8 horas para ADMIN incluso con esta casilla.
+            La inactividad máxima es de 30 minutos, 15 para ADMIN. Plazos
+            configurados menores se respetan. Ausente o false = sesión normal.
 
     LoginResponse:
       type: object
       properties:
-        token: { type: string, description: "JWT — presente solo si la cuenta está APROBADA" }
+        token: { type: string, description: "Con cookie: token CSRF, sin capacidad de autenticar por sí solo. Para cliente API: credencial opaca revocable. Sólo se emite con cuenta APROBADA." }
         debeCambiarPassword: { type: boolean, description: "Si es true, el frontend debe forzar la pantalla de cambio de contraseña antes de dejar operar el resto del sistema (RF-01.1/RF-01.6)" }
+
+    Sesion:
+      type: object
+      required: [id, creadaEn, ultimoUso, venceEn, actual]
+      properties:
+        id: { type: string, format: uuid, description: "ID público; no es una credencial" }
+        creadaEn: { type: string, format: date-time }
+        ultimoUso: { type: string, format: date-time }
+        venceEn: { type: string, format: date-time }
+        actual: { type: boolean }
 
     Usuario:
       type: object
@@ -1089,7 +1104,7 @@ paths:
       tags: [academic]
       summary: Nombres de cursos, espacios y materias para autorregistro
       description: >
-        Pública, sin JWT. Devuelve nombres del ciclo activo, sin IDs de entidades
+        Pública, sin sesión. Devuelve nombres del ciclo activo, sin IDs de entidades
         ni datos de docentes. Sin ciclo activo devuelve lugares vacío.
         Limitada a 30 peticiones por minuto.
       security: []
@@ -1110,7 +1125,7 @@ paths:
     get:
       tags: [academic]
       summary: Listar espacios de un ciclo (usuario autenticado)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: Espacios del ciclo; lista vacía si no hay coincidencias
@@ -1129,7 +1144,7 @@ paths:
       description: >
         Crea también su materia de reserva. Nombre normalizado, único dentro
         del ciclo. Ambas filas y su auditoría se confirman en la misma transacción.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -1159,7 +1174,7 @@ paths:
     get:
       tags: [academic]
       summary: Obtener espacio (usuario autenticado)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: Espacio solicitado
@@ -1172,7 +1187,7 @@ paths:
     patch:
       tags: [academic]
       summary: Renombrar espacio y su materia de reserva (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -1190,7 +1205,7 @@ paths:
       tags: [academic]
       summary: Eliminar espacio sin reservas (Admin)
       description: Elimina también su materia de reserva; exige estructura sin archivar.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "204": { description: "Espacio eliminado, sin cuerpo" }
@@ -1234,7 +1249,7 @@ paths:
     post:
       tags: [auth]
       summary: Login
-      description: Devuelve JWT si la cuenta está APROBADA. Si está PENDIENTE o RECHAZADA, responde 403.
+      description: Inicia una sesión revocable si la cuenta está APROBADA. Con Origin o X-SGRC-Client browser entrega cookie HttpOnly y token CSRF; para cliente API entrega credencial opaca. Una cuenta no habilitada recibe 403.
       requestBody:
         required: true
         content:
@@ -1253,6 +1268,56 @@ paths:
             rechazada o dada de baja— en vez de un genérico: para llegar hasta acá la
             persona ya presentó la credencial correcta, así que decirle en qué estado
             está su propia cuenta no revela nada. El frontend muestra ese texto tal cual.
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revocar la sesión actual
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      description: La revocación se confirma en el servidor antes de borrar la cookie. Admite una sesión que aún debe cambiar contraseña.
+      responses:
+        "204": { description: "Sesión revocada y cookie eliminada" }
+        "401": { description: "Sesión no vigente" }
+        "403": { description: "Origin o CSRF inválidos" }
+        "503": { description: "No se pudo confirmar la revocación" }
+
+  /api/auth/sesiones:
+    get:
+      tags: [auth]
+      summary: Listar sesiones propias vigentes
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      responses:
+        "200":
+          description: Sesiones propias, sin secretos ni hashes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Sesion' }
+        "401": { description: "Sesión no vigente" }
+        "503": { description: "No se pudieron consultar las sesiones" }
+
+  /api/auth/sesiones/{id}:
+    delete:
+      tags: [auth]
+      summary: Revocar una sesión propia por su ID público
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      description: Nunca modifica sesiones de otra cuenta. Una sesión inexistente o ajena no se distingue mediante la respuesta.
+      responses:
+        "204": { description: "Operación completada" }
+        "400": { description: "ID inválido" }
+        "401": { description: "Sesión no vigente" }
+        "403": { description: "Origin o CSRF inválidos" }
+        "503": { description: "No se pudo confirmar la revocación" }
 
   /api/auth/config:
     get:
@@ -1379,8 +1444,8 @@ paths:
       description: |
         Recibe el ID token que Google le entregó al navegador, verifica su firma
         contra las claves públicas de Google (RS256, `aud` = nuestro client ID,
-        `iss` de Google, `exp` vigente y `email_verified` en true) y devuelve el JWT
-        propio del sistema — el mismo que devuelve /api/auth/login.
+        `iss` de Google, `exp` vigente y `email_verified` en true) y crea una sesión
+        revocable con el mismo contrato de /api/auth/login.
 
         No crea cuentas. Si el token es válido pero no hay ninguna cuenta con ese
         email, responde **404**: eso no es un fallo sino el camino normal la primera
@@ -1487,7 +1552,7 @@ paths:
 
         No hace falta el guard del último Admin (RF-01.8): esto solo agrega Admins,
         nunca los saca.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - name: id
@@ -1533,7 +1598,7 @@ paths:
 
         **Tiene efecto en el request siguiente**, sin volver a iniciar sesión, igual
         que promover.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - name: id
@@ -1560,7 +1625,7 @@ paths:
         campos son obligatorios y se recortan los espacios; el largo máximo es
         de 100 caracteres cada uno, el de la columna. El email no se edita.
         Queda auditado como `NOMBRE_CAMBIADO`.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -1589,7 +1654,7 @@ paths:
     get:
       tags: [auth]
       summary: Datos del usuario autenticado
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: "Respuesta correcta: Datos del usuario autenticado"
@@ -1616,7 +1681,7 @@ paths:
         un campo del cuerpo. Un 401 con token válido significa "tu sesión ya no vale",
         y un cliente que lo trate así va a cerrarle la sesión a alguien que solo se
         equivocó tipeando.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -1686,7 +1751,7 @@ paths:
     get:
       tags: [auth]
       summary: Listar usuarios (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: query
@@ -1728,7 +1793,7 @@ paths:
         Rechaza con 409 intentar cambiar BAJA a otro estado: es terminal y no
         se puede revertir (RF-02.9). Para volver a operar, la persona debe registrarse
         de nuevo (RF-01.3).
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -1764,7 +1829,7 @@ paths:
         recibir el mail —email mal escrito al registrarse, casilla de la escuela dada
         de baja, acceso perdido— y es el único disponible en un despliegue sin SMTP
         configurado. Sin él, esa persona no tendría forma de volver a entrar.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -1790,7 +1855,7 @@ paths:
         permiso es el del listado — si ya se veía en la lista, se ve solo.
 
         La ficha PROPIA se pide por /api/mi-perfil, que no necesita ser Admin.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -1825,7 +1890,7 @@ paths:
         asignaciones a materias y el horario de guardia. Este último es el que más
         consecuencias tiene: desde RF-07.6 decide si el barrido actúa en esos tramos.
         El mismo detalle queda en la auditoría.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -1863,7 +1928,7 @@ paths:
     post:
       tags: [auth]
       summary: Crear otro Admin (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -1881,7 +1946,7 @@ paths:
     get:
       tags: [academic]
       summary: Listar ciclos lectivos
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: query
           name: archivado
@@ -1899,7 +1964,7 @@ paths:
       tags: [academic]
       summary: Crear ciclo lectivo (Admin)
       description: Solo puede existir un ciclo lectivo activo a la vez (RF-02.1).
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -1921,7 +1986,7 @@ paths:
         Existe porque la API dejaba editar y borrar este recurso sin poder
         pedirlo: había PATCH y DELETE de esta misma dirección y ningún GET. El
         permiso es el del listado — si ya se veía en la lista, se ve solo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -1963,7 +2028,7 @@ paths:
         — el año ES el nombre del ciclo en pantalla, así que sin el valor
         anterior una entrada previa sobre «el ciclo 2026» se leería después como
         si hablara de otro.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2010,7 +2075,7 @@ paths:
         Queda auditado como `CICLO_ELIMINADO`, con el año adentro — después del
         borrado el id no se puede resolver contra nada, así que sin el año la
         entrada diría que alguien eliminó un ciclo sin decir cuál.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2050,7 +2115,7 @@ paths:
         Los ciclos archivados antes de la migración 018 conservan sus históricos y
         responden 409 al intentar cerrar de nuevo: un cierre legado incompleto requiere
         revisión de sus datos originales, porque no se puede reconstruir su fuente.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2101,7 +2166,7 @@ paths:
 
         Un curso sin materias viene con la lista vacía y no se pierde del listado: es
         justamente el que hay que ver al mirar lo que falta cargar.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2147,7 +2212,7 @@ paths:
         **No recibe un archivo.** Leer un CSV —separador, comillas, BOM, codificación— es
         un problema de presentación, y quien tiene el archivo es el único que puede
         mostrar una vista previa antes de mandar nada.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2206,7 +2271,7 @@ paths:
         Los destinos tienen que ser del MISMO ciclo. No es una limitación técnica: copiar
         hacia otro año es armar el ciclo siguiente, y para eso están el clonado del
         archivado y la carga de la estructura entera, que mueven también los cursos.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2254,7 +2319,7 @@ paths:
         Ordenados por AÑO, y dentro de cada año por división y modalidad. Las
         divisiones numéricas se ordenan como números: como texto, "10" cae entre
         "1" y "2". El mismo orden devuelve la descarga de la estructura.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: cicloId
@@ -2272,7 +2337,7 @@ paths:
     post:
       tags: [academic]
       summary: Crear curso en el ciclo (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2299,7 +2364,7 @@ paths:
       tags: [academic]
       summary: Revisar las prioridades afectadas por editar un curso (Admin)
       description: Consulta sin cambios de datos. La confirmación vuelve a comprobar la versión del impacto.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
@@ -2332,7 +2397,7 @@ paths:
         Existe porque la API dejaba editar y borrar este recurso sin poder
         pedirlo: había PATCH y DELETE de esta misma dirección y ningún GET. El
         permiso es el del listado — si ya se veía en la lista, se ve solo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -2355,7 +2420,7 @@ paths:
         prioridades incompatibles se rechazan sin efectos parciales.
       tags: [academic]
       summary: Editar nombre de un curso (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2385,7 +2450,7 @@ paths:
       description: |
         Solo permitido si ninguna de sus materias tiene reservas asociadas (RF-02.11).
         Para un curso con historial, la única opción es archivar el ciclo completo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2400,7 +2465,7 @@ paths:
     get:
       tags: [academic]
       summary: Listar materias del curso
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: cursoId
@@ -2418,7 +2483,7 @@ paths:
     post:
       tags: [academic]
       summary: Crear materia en el curso (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2460,7 +2525,7 @@ paths:
         Existe porque la API dejaba editar y borrar este recurso sin poder
         pedirlo: había PATCH y DELETE de esta misma dirección y ningún GET. El
         permiso es el del listado — si ya se veía en la lista, se ve solo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -2476,7 +2541,7 @@ paths:
     patch:
       tags: [academic]
       summary: Editar nombre de una materia (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2500,7 +2565,7 @@ paths:
       description: |
         Solo permitido si no tiene reservas asociadas (RF-02.11). Con historial,
         la única opción es archivar el ciclo completo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2515,7 +2580,7 @@ paths:
     get:
       tags: [academic]
       summary: Listar docentes asignados a la materia
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: materiaId
@@ -2538,7 +2603,7 @@ paths:
         La validación y el alta se coordinan con las bajas de cuentas y las
         remociones de asignaciones; una baja concurrente incluye el vínculo
         confirmado antes de prepararse o impide asignar la cuenta deshabilitada.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2573,7 +2638,7 @@ paths:
 
         No toca nada más que el rol. El usuario y la materia de un vínculo no se
         editan: cambiar cualquiera de los dos es otro vínculo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2616,7 +2681,7 @@ paths:
         asignaciones, bajas de cuentas y creación de reservas. Si falla cualquier
         paso o el commit, se conserva la asignación y las reservas; se puede
         reintentar. Los avisos se publican después de confirmar.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2665,7 +2730,7 @@ paths:
         Los filtros de entidad unifican `pc` con `equipo` y `licencia` con
         `licencia_software`. El catálogo ofrece sólo el nombre actual. Cada
         entrada conserva su entidad original; el historial no se reescribe.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - { in: query, name: accion, schema: { type: string }, example: "CURSO_ELIMINADO", description: "Coincidencia exacta. Los valores en uso salen de /opciones." }
         - { in: query, name: entidad, schema: { type: string }, example: "curso" }
@@ -2705,7 +2770,7 @@ paths:
         el filtro en una lista de callejones sin salida.
 
         Con el registro vacío devuelve dos listas vacías, nunca nulas.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "200":
@@ -2731,7 +2796,7 @@ paths:
         Por defecto trae sólo los que están en circulación: esta misma lista
         llena el selector de "a qué carro va este equipo", y un carro retirado
         no es un destino válido.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: query
           name: incluirRetirados
@@ -2765,7 +2830,7 @@ paths:
         El nombre se guarda canonizado: «  Carro   1  » queda como «Carro 1».
         La descripción NO se canoniza —no identifica nada y puede tener varios
         renglones a propósito—, sólo se le recortan los bordes.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -2789,7 +2854,7 @@ paths:
         Existe porque la API dejaba editar y borrar este recurso sin poder
         pedirlo: había PATCH y DELETE de esta misma dirección y ningún GET. El
         permiso es el del listado — si ya se veía en la lista, se ve solo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -2805,7 +2870,7 @@ paths:
     patch:
       tags: [inventory]
       summary: Editar carro (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2845,7 +2910,7 @@ paths:
         auditada (`CARRO_DADO_DE_BAJA`).
 
         Un carro dado de baja no aparece en `GET /api/carros`.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2863,7 +2928,7 @@ paths:
     get:
       tags: [inventory]
       summary: Listar los equipos de un carro (RF-03.7, todos los usuarios autenticados)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: carroId
@@ -2883,7 +2948,7 @@ paths:
     post:
       tags: [inventory]
       summary: Registrar un equipo en un carro (RF-03.2, Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -2935,7 +3000,7 @@ paths:
         `/equipos/sueltos` obliga a registrarlo antes que `/{id}` o el
         parámetro se lo traga, y es una trampa que compila, arranca y falla en
         tiempo de ejecución.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: query
           name: enCarro
@@ -2968,7 +3033,7 @@ paths:
         computadora de carro. No se divide en "notebooks sí, otros no" porque
         esa división es falsa: un proyector tiene serie —y es de lo que más se
         extravía— y un cargador no trae ninguna.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -3014,7 +3079,7 @@ paths:
         y cada una se recupera por separado.
 
         Queda auditado (`CARRO_REACTIVADO`).
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3037,7 +3102,7 @@ paths:
         Existe porque la API dejaba editar y borrar este recurso sin poder
         pedirlo: había PATCH y DELETE de esta misma dirección y ningún GET. El
         permiso es el del listado — si ya se veía en la lista, se ve solo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -3060,7 +3125,7 @@ paths:
 
         Quitar `reservable` NO cancela nada: el equipo deja de ofrecerse al
         armar una reserva, pero las que ya existen siguen en pie.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3111,7 +3176,7 @@ paths:
         préstamo abierto sin ninguna pantalla desde donde cerrarlo. Hay que
         marcar primero que volvió. Cambiar el ESTADO sí se permite estando
         prestado — llevarle una máquina al técnico es justamente un préstamo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3155,7 +3220,7 @@ paths:
         cuatro es, porque lo que hay que hacer depende de eso.
 
         Queda auditado (`EQUIPO_REACTIVADO`).
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3181,7 +3246,7 @@ paths:
         El cambio y la cascada comparten una transacción. Si falla cualquier
         paso se revierte toda la operación. Las reservas y entregas se
         coordinan con la validación del estado; los avisos salen al confirmar.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3219,7 +3284,7 @@ paths:
         Rechaza equipos dados de baja, equipos sueltos, números ocupados en el
         carro y formularios cuyo identificadorActual ya no coincide. Registra
         anterior, nuevo, motivo y actor. No intercambia rótulos con otro equipo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3249,7 +3314,7 @@ paths:
     get:
       tags: [inventory]
       summary: Calendario de disponibilidad de un equipo (todos los usuarios autenticados)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -3285,7 +3350,7 @@ paths:
     post:
       tags: [inventory]
       summary: Registrar incidencia sobre un equipo
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -3319,7 +3384,7 @@ paths:
         permiso es el del listado — si ya se veía en la lista, se ve solo.
 
         Quien reporta una falla puede seguir qué pasó con ella.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -3335,7 +3400,7 @@ paths:
     patch:
       tags: [inventory]
       summary: Actualizar estado de incidencia (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3387,7 +3452,7 @@ paths:
         moverlas. Una cancelación concurrente se conserva; las escrituras
         obsoletas se rechazan con 409. Las consultas de solapamiento y las
         escrituras usan la misma conexión transaccional.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -3436,7 +3501,7 @@ paths:
         Solo Admin, incluida esta lectura. Que un docente pudiera consultar y
         marcarse entregas convertiría el registro en una declaración en vez
         de en una constancia.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "200":
@@ -3468,7 +3533,7 @@ paths:
 
         `avisos` trae las reservas próximas de las máquinas entregadas. No
         impidió nada: el sistema no sabe cuánto va a durar un trámite.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -3553,7 +3618,7 @@ paths:
         Las entregas y las liberaciones se confirman juntas; un error
         inesperado revierte todo el lote. Los IDs repetidos se procesan una
         sola vez, conservando el orden de su primera aparición.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -3638,7 +3703,7 @@ paths:
         existencia de todos los préstamos antes de recibir; un ID inexistente
         o un error inesperado revierte todo el lote. Los IDs repetidos se
         procesan una sola vez, en el orden de su primera aparición.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -3689,7 +3754,7 @@ paths:
         lectivo: al borrarse las reservas (RF-02.4) el préstamo queda sin
         reserva asociada, pero el registro de quién se llevó la máquina vale
         por sí mismo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3722,7 +3787,7 @@ paths:
         Vienen ordenadas para la pantalla: primero las que no tienen fecha
         —hay que ir a mirar la máquina—, después de la más vencida a la que
         más le falta.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "200":
@@ -3747,7 +3812,7 @@ paths:
         PC número seis, volver a mandarlo completa lo que falta sin duplicar lo
         que ya entró. Por eso responde 201 aunque haya salteado algunas — un
         409 obligaría a la pantalla a deshacer lo que sí se creó.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -3798,7 +3863,7 @@ paths:
         decir CÓMO se sabe. Sin esa guarda, "Renovar" sería la forma fácil de
         sacarse de encima una licencia sin verificar poniéndole días que nadie
         confirmó.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -3843,7 +3908,7 @@ paths:
         Existe porque la API dejaba editar y borrar este recurso sin poder
         pedirlo: había PATCH y DELETE de esta misma dirección y ningún GET. El
         permiso es el del listado — si ya se veía en la lista, se ve solo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3870,7 +3935,7 @@ paths:
         cuando vencía; lo que cambia es cuánto durará la próxima renovación.
         Para recalcularlo ahora hay que mandar además `renovadaEl` con la
         última renovación conocida — explícito, no como efecto colateral.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3900,7 +3965,7 @@ paths:
         Borrado real, no baja lógica: de una licencia no cuelga nada —ni
         reservas, ni incidencias, ni historial— así que conservarla solo
         dejaría ruido en la pantalla.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3929,7 +3994,7 @@ paths:
         POST /api/cuentas/{id}/password, y esa llamada queda
         auditada. Si viajara en el listado, abrir la ficha de un equipo sería
         revelar todas sus contraseñas de una vez.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: equipoId
@@ -3958,7 +4023,7 @@ paths:
         y con una que **no sabemos** (`true` sin `password`). El tercero es
         real —la notebook que alguien configuró y nadie anotó— y sin él se
         confunde con la primera.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -3992,7 +4057,7 @@ paths:
         equipo: una escuela que corre RedHat tiene cuentas de Linux, y con una
         lista cerrada eso pediría una migración. Esto evita que convivan
         "Microsoft" y "MICROSOFT" sin cerrar la lista.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "200":
@@ -4012,7 +4077,7 @@ paths:
         La cuenta, nunca su contraseña: `puedeVerLaPassword` dice si quien
         pregunta podría revelarla, y para revelarla está
         `POST /api/cuentas/{id}/password`, que además lo audita.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -4037,7 +4102,7 @@ paths:
         **sin** dejar de declarar que la cuenta pide una — es lo que pasa
         cuando alguien la cambió en la máquina y todavía no sabemos la nueva.
         Y pasar `tienePassword: false` suelta la guardada.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -4065,7 +4130,7 @@ paths:
         historial que preservar —nada la referencia— y una que ya no existe en
         la máquina pero sigue listada es peor que no tenerla: alguien la va a
         intentar usar.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -4094,7 +4159,7 @@ paths:
 
         El 403 es 403 y no 404 porque esconder que la cuenta existe no
         protegería nada: ya aparece en el listado.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -4117,7 +4182,7 @@ paths:
     get:
       tags: [inventory]
       summary: Licencias de un equipo puntual (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -4149,7 +4214,7 @@ paths:
         ciclos, cursos, espacios y materias archivados. Un catálogo vacío responde data=[].
         Para un curso concreto, la ausencia de modalidad/división es un dato explícito,
         diferente de los filtros generales para todas las modalidades/divisiones.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "200":
@@ -4185,7 +4250,7 @@ paths:
         No acredita relaciones entre materia y curso. La interfaz de prioridades
         utiliza /api/catalogo-prioridades; altas y ediciones validan combinaciones
         del ciclo activo aunque el nombre aparezca en esta lista histórica.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "200":
@@ -4208,7 +4273,7 @@ paths:
         **No es solo-Admin**, a diferencia de las licencias: la marca es lo que explica
         por qué la lista al reservar viene ordenada como viene, y el docente ya ve ese
         orden. Esconderle el motivo lo deja adivinando.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: equipoId
@@ -4237,7 +4302,7 @@ paths:
         equipo ya se podía preguntar, pero pedirlo de a uno para un carro de veinte
         eran veinte consultas para contestar una sola pregunta. Por eso es solo-Admin,
         a diferencia de la de un equipo: sólo la usa esa pantalla.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -4265,7 +4330,7 @@ paths:
 
         La titularidad la resuelve el servicio, no el transporte (RF-00.3):
         un bloqueo administrativo no tiene dueño, así que sólo lo ve un Admin.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -4292,7 +4357,7 @@ paths:
 
         La ruta literal va registrada ANTES que `/api/preferencias/{id}`: si no,
         «huerfanas» se resolvería como un id.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "200":
@@ -4329,7 +4394,7 @@ paths:
         **No cambia reservas existentes.** Ordena la lista y participa en la
         validación de futuras tomas por preferencia, así que marcar un equipo ya reservado no tiene
         conflicto posible.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -4386,7 +4451,7 @@ paths:
         Existe porque la API dejaba editar y borrar este recurso sin poder
         pedirlo: había PATCH y DELETE de esta misma dirección y ningún GET. El
         permiso es el del listado — si ya se veía en la lista, se ve solo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -4413,7 +4478,7 @@ paths:
         división ausente exige que el curso tampoco tenga ese atributo. El alcance
         resultante debe existir sin archivar en el ciclo activo; si no, responde 400
         y conserva la marca anterior.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -4449,7 +4514,7 @@ paths:
         Devuelve el equipo al orden neutral. **No hay ninguna cascada que avisar ni nada
         que confirmar**: quitarla no modifica reservas existentes; cambia el orden
         y las prioridades evaluadas en futuras reservas.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -4483,7 +4548,7 @@ paths:
 
         Los equipos que no están DISPONIBLE, los no reservables y los dados de baja no
         aparecen en ninguna de las dos listas: no los tiene nadie a quien pedírselos.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: query
           name: fecha
@@ -4573,7 +4638,7 @@ paths:
         el pedido llegue.
 
         El correo del dueño no se expone: el envío lo hace el servidor.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -4616,7 +4681,7 @@ paths:
         recorrer las páginas según meta, no según el número de filas de data.
         Sin incluirCanceladas se ocultan las clases completamente canceladas;
         los miembros cancelados de una clase vigente se conservan para dar contexto.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - { in: query, name: desde, required: true, schema: { type: string, format: date } }
         - { in: query, name: hasta, required: true, schema: { type: string, format: date } }
@@ -4653,7 +4718,7 @@ paths:
         bloqueos completamente cancelados. El filtro estado selecciona clases que
         contienen equipos en ese estado y mantiene sus otros miembros. CANCELADA
         incluye también las clases completamente canceladas. Se conservan los permisos por actor.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: query
           name: desde
@@ -4718,7 +4783,7 @@ paths:
         puntualmente. Toda la cadena, auditoría y eventos comparte la transacción.
         La respuesta 409 detalla qué PC(s) puntual(es) fallaron
         para que el usuario las destilde y reintente con el resto.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -4771,7 +4836,7 @@ paths:
         y lo invalida si cambian los datos o la selección. Al crear, envía los
         equipos autorizados en equiposATomar; ese campo es la autorización que
         revalida el backend, no un estado persistido por la previsualización.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -4824,7 +4889,7 @@ paths:
 
         Máximo 45 clases. El backend cuenta las ocurrencias sin recorrer el
         rango y rechaza el exceso antes de generar fechas o materializar la serie.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -4858,7 +4923,7 @@ paths:
     get:
       tags: [reservations]
       summary: Ver el detalle de un grupo de reserva (con el estado de cada equipo)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -4879,7 +4944,7 @@ paths:
         `soloEsta: true` cancela únicamente esa fecha; `false` cancela esa y
         todas las ocurrencias futuras de la misma regla de recurrencia.
         Mismo criterio de motivo obligatorio que cancelar una Reserva ajena.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -4919,7 +4984,7 @@ paths:
         La reserva y el recálculo de su grupo se confirman juntos. Las
         operaciones concurrentes releen el estado bajo los mismos bloqueos
         y no sobrescriben una cancelación ya confirmada.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -4958,7 +5023,7 @@ paths:
         Escrituras, auditoría BLOQUEO_LEVANTADO y avisos durables se confirman juntos;
         un fallo revierte todo el lote. Los bloqueos históricos conservan la
         identidad individual asignada por la migración 033. No requiere otra migración.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: "Identidad de la operación de bloqueo." }
@@ -5007,7 +5072,7 @@ paths:
         El motivo es texto libre y obligatorio: el sistema no puede prever por qué
         una institución se toma el laboratorio, y ese texto es el que lee el docente
         al que le cancelaron la clase.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -5039,7 +5104,7 @@ paths:
     get:
       tags: [notifications]
       summary: Listar notificaciones del usuario autenticado
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: query
           name: estado
@@ -5069,7 +5134,7 @@ paths:
         **Sólo su destinatario**, ni siquiera un Admin: un aviso no es
         información del sistema sino un mensaje dirigido a una persona. La
         titularidad la decide el servicio (RF-00.3).
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -5099,7 +5164,7 @@ paths:
 
         Borrado físico: un aviso es un mensaje. Lo que lo generó sigue en la
         auditoría, que es otra cosa y no se borra.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -5121,7 +5186,7 @@ paths:
 
         La ruta va registrada ANTES de `/api/notifications/{id}`: si no,
         «leidas» se resolvería como el id de un aviso.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: Cuántos se borraron
@@ -5148,7 +5213,7 @@ paths:
 
         Lo que se elige es el canal: todos estos avisos siguen apareciendo en
         la campana, se tilde lo que se tilde.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: "Respuesta correcta: Qué copias por correo recibe quien pregunta (RF-05.13)"
@@ -5174,7 +5239,7 @@ paths:
         Solo se mandan categorías configurables y que le correspondan a quien
         pide: una `fija` responde 400 y una de administración pedida por un
         docente responde 403.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -5201,7 +5266,7 @@ paths:
     patch:
       tags: [notifications]
       summary: Marcar notificación como leída
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: id
@@ -5223,7 +5288,7 @@ paths:
         uso —ocupan el equipo igual— y se atan al ciclo por el año de la fecha,
         porque no tienen materia. Lo que NO cuenta es `NO_RETIRADA`: una clase
         que nadie fue a buscar no es una clase dada (RF-08.10).
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -5271,7 +5336,7 @@ paths:
         `minutosReservados` suma la duración de cada reserva de equipo;
         ocho equipos durante una hora suman 480 minutos. Incluye reservas
         futuras; no mide horas de clase ni uso efectivo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -5320,7 +5385,7 @@ paths:
         Lee de historico_uso_equipo / historico_uso_docente — el único origen de datos
         disponible para años archivados, ya que sus ReservaGrupo/Reserva se
         eliminaron físicamente al archivar (ver RF-02.4).
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -5367,7 +5432,7 @@ paths:
         Devuelve el CONTEO por equipo, no las incidencias sueltas. Incluye lo
         que no está en ningún carro (015): al proyector también se le rompe la
         lámpara.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: query
@@ -5425,7 +5490,7 @@ paths:
         Mientras la lista esté vacía, a un Admin se le pide declararla en cada
         inicio de sesión. Esa insistencia la decide el cliente: acá no hay
         ningún estado que la recuerde.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: "Respuesta correcta: Ver la jornada de la institución"
@@ -5480,7 +5545,7 @@ paths:
 
         Queda registrado en `audit_log` como `JORNADA_CAMBIADA`, con quién lo
         hizo y cuánto se canceló.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -5606,7 +5671,7 @@ paths:
         Puramente informativo (RF-07.6) — no afecta ninguna otra funcionalidad.
         disponibleAhora se calcula en el momento contra el horario semanal y la
         excepción del día de hoy, si existe (la excepción siempre tiene prioridad).
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: "Respuesta correcta: Ver disponibilidad de todos los Admins (cualquier usuario autenticado)"
@@ -5621,7 +5686,7 @@ paths:
     get:
       tags: [availability]
       summary: Ver mi propio horario semanal (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "200":
@@ -5636,7 +5701,7 @@ paths:
       tags: [availability]
       summary: Agregar un bloque a mi horario semanal (Admin)
       description: Aplica de inmediato para todas las semanas futuras (RF-07.3) — no requiere ninguna acción de "propagar".
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -5665,7 +5730,7 @@ paths:
       tags: [availability]
       summary: Editar un bloque de mi horario semanal (Admin)
       description: El cambio aplica desde ahora para todas las semanas futuras — no versiona el pasado, porque no hay nada materializado que preservar.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -5694,7 +5759,7 @@ paths:
     delete:
       tags: [availability]
       summary: Eliminar un bloque de mi horario semanal (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -5712,7 +5777,7 @@ paths:
         No afecta el patrón semanal general — solo esa fecha puntual (RF-07.4).
         Un usuario solo puede tener una excepción por fecha (UNIQUE usuario_id+fecha);
         volver a postear para la misma fecha reemplaza la excepción anterior.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -5738,7 +5803,7 @@ paths:
       description: |
         Atajo de un solo paso equivalente a cargar una excepción NO_DISPONIBLE para
         la fecha de hoy (RF-07.5) — útil para "llegué tarde" o "hoy no puedo estar".
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "201": { description: "Marcado como no disponible por hoy" }
@@ -5750,7 +5815,7 @@ paths:
     get:
       tags: [inventory]
       summary: Incidencias de un equipo
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - in: path
           name: equipoId
@@ -5772,7 +5837,7 @@ paths:
     get:
       tags: [reports]
       summary: Histórico de uso por docente de un año archivado (RF-06.4, Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -5795,7 +5860,7 @@ paths:
         Este reporte agrupa POR CARRO, así que los equipos sueltos (015) no
         aparecen: no pertenecen a ninguno. Sus incidencias se ven en
         `/api/incidencias/resumen/por-equipo`.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: query
@@ -5847,7 +5912,7 @@ paths:
         registro de las rutas — que es exactamente lo que sí les pasó a los
         tres reportes de incidencias, y por lo que hoy cuelgan de
         `/incidencias/resumen/...`.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: "Respuesta correcta: Categorías de falla ya usadas (RF-03.5)"
@@ -5875,7 +5940,7 @@ paths:
         Los dados de baja quedan afuera del total: ya no son parte del parque,
         y contarlos haría crecer el número para siempre. Los equipos sueltos
         (RF-03.16) van en una fila final sin `carroId` ni `carroNombre`.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "401": { description: "Sesión ausente o inválida" }
@@ -5915,7 +5980,7 @@ paths:
 
         Los dados de baja no se listan. Describe el estado de HOY: no acepta
         rango de fechas.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "401": { description: "Sesión ausente o inválida" }
@@ -5958,7 +6023,7 @@ paths:
 
         No depende del ciclo lectivo (RF-06.3), pero sí acepta rango: cuenta
         hechos fechados.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: query
@@ -5993,7 +6058,7 @@ paths:
     post:
       tags: [notifications]
       summary: Marcar como leídas todas las notificaciones propias (RF-05.7)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: "Respuesta correcta: Marcar como leídas todas las notificaciones propias (RF-05.7)"
@@ -6020,7 +6085,7 @@ paths:
         Existe como una sola consulta a propósito: sin esto, para saber "en
         qué materias puedo reservar" habría que recorrer ciclos → cursos →
         materias → docentes desde el cliente.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: "Respuesta correcta: Materias en las que el usuario autenticado puede reservar (RF-04.1)"
@@ -6067,7 +6132,7 @@ paths:
         Para administrar la relación —asignar, cambiar el rol, quitar— están
         los endpoints de `/materias/{materiaId}/docentes`, que devuelven la
         fila cruda. Éste es para mostrarla.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -6111,7 +6176,7 @@ paths:
 
         Solo Admin: es el único rol que opera el mostrador, y saber qué dicta
         otro no le hace falta a nadie más.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - in: path
@@ -6155,7 +6220,7 @@ paths:
         de WEBP y decodifica la imagen antes de guardarla. Un reemplazo inválido
         conserva la foto anterior. La interfaz recorta y achica a 256×256 antes
         de subir.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -6179,7 +6244,7 @@ paths:
     delete:
       tags: [auth]
       summary: Quitar la foto propia (vuelve a las iniciales)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "204": { description: "Sin contenido" }
 
@@ -6191,7 +6256,7 @@ paths:
         La puede pedir cualquier usuario autenticado: las fotos aparecen al
         lado del nombre en pantallas compartidas. Responde con la imagen y un
         ETag; `Cache-Control: private` evita que un proxy compartido la guarde.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -6214,7 +6279,7 @@ paths:
         todavía no está cargada (`materiaSolicitada` y `cursoSolicitado`),
         nunca las dos. El motivo es obligatorio: es lo que lee quien resuelve
         antes de hablar con la persona.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -6238,7 +6303,7 @@ paths:
     get:
       tags: [academic]
       summary: Listar pedidos (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - { name: pendientes, in: query, schema: { type: boolean }, description: "Solo los que faltan resolver" }
@@ -6256,7 +6321,7 @@ paths:
     get:
       tags: [academic]
       summary: Mis pedidos, con su estado y la respuesta
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: "Respuesta correcta: Mis pedidos, con su estado y la respuesta"
@@ -6286,7 +6351,7 @@ paths:
         no modifica respuesta, curso, rol, administrador ni fecha, aunque se
         envíen otros valores, y no repite la creación, asignación ni el aviso.
         Intentar la decisión opuesta devuelve 409.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6326,7 +6391,7 @@ paths:
 
         Un `tipo: AYUDA` manda un correo que los Admin NO pueden desactivar
         (RF-09.5); los otros dos usan una categoría optativa.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -6349,7 +6414,7 @@ paths:
     get:
       tags: [sugerencias]
       summary: Ver todas las conversaciones (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - { name: abiertas, in: query, schema: { type: boolean }, description: "Solo lo que falta contestar" }
         - { $ref: '#/components/parameters/page' }
@@ -6369,7 +6434,7 @@ paths:
     get:
       tags: [sugerencias]
       summary: Mis conversaciones, con todos sus mensajes
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
           description: "Respuesta correcta: Mis conversaciones, con todos sus mensajes"
@@ -6388,7 +6453,7 @@ paths:
         Devuelve el hilo completo, incluso resuelto, independientemente de los
         filtros y páginas del buzón. Solo puede leerlo su autor o un Admin.
         La lectura no marca notificaciones ni modifica la conversación.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -6415,7 +6480,7 @@ paths:
         Contestar NO cierra el hilo — eso es `/resolver` — y un mensaje de
         quien preguntó REABRE uno resuelto: si volvió a escribir, no estaba
         resuelto. El aviso va al otro lado en los dos casos.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -6444,7 +6509,7 @@ paths:
         No manda correo: el aviso útil fue la respuesta, y un segundo mail
         diciendo "lo dimos por terminado" es ruido. Quien preguntó puede
         reabrirla escribiendo de nuevo.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6460,7 +6525,7 @@ paths:
     get:
       tags: [configuracion]
       summary: Consultar plazos operativos (Admin)
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       responses:
         "200":
@@ -6480,7 +6545,7 @@ paths:
         institución y confirma su auditoría en la misma transacción. No recupera
         reservas liberadas ni repite avisos enviados. Los valores de entorno se
         importan sólo al crear la configuración.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       requestBody:
         required: true
@@ -6512,7 +6577,7 @@ paths:
         fecha, destino o PC. La lectura coordina con el cierre. En ciclos archivados
         devuelve el resumen sellado completo, o disponible=false si ese detalle
         todavía no existía. El histórico no acepta filtros de fecha.
-      security: [{ bearerAuth: [] }]
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       x-roles: [ADMIN]
       parameters:
         - { name: cicloId, in: path, required: true, schema: { type: string, format: uuid } }

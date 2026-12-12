@@ -113,6 +113,7 @@ func mapearError(err error) error {
 		errors.Is(err, domain.ErrClaseCuentaLarga),
 		errors.Is(err, domain.ErrPrivilegioInvalido),
 		errors.Is(err, domain.ErrVisibilidadInvalida),
+		errors.Is(err, domain.ErrCuentaPrivilegiadaPublica),
 		errors.Is(err, domain.ErrNotasCuentaLargas),
 		errors.Is(err, domain.ErrPasswordCuentaLarga),
 		errors.Is(err, domain.ErrPasswordSinTenerlaEs):

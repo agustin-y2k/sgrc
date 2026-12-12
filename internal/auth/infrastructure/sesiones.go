@@ -1,0 +1,182 @@
+package infrastructure
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/agustin-y2k/sgrc/internal/auth/application"
+	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Sólo esta implementación conoce PostgreSQL. La capa HTTP y el middleware
+// dependen de contratos, no de conexiones o tablas.
+type GestionSesiones struct {
+	pool            *pgxpool.Pool
+	secret          []byte
+	NombreCookie    string
+	Segura          bool
+	Idle, IdleAdmin time.Duration
+}
+
+func NuevaGestionSesiones(pool *pgxpool.Pool, secret []byte, origen string) (*GestionSesiones, error) {
+	u, err := url.Parse(origen)
+	if err != nil {
+		return nil, errors.New("FRONTEND_ORIGIN inválido")
+	}
+	segura := u.Scheme == "https"
+	ip := net.ParseIP(u.Hostname())
+	httpLocal := u.Scheme == "http" && (u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback()))
+	if !segura && !httpLocal {
+		return nil, errors.New("las sesiones de navegador requieren HTTPS; HTTP sólo está permitido en loopback local")
+	}
+	nombre := "__Host-sgrc_session"
+	if !segura {
+		nombre = "sgrc_session_local"
+	}
+	return &GestionSesiones{pool: pool, secret: secret, NombreCookie: nombre, Segura: segura, Idle: 30 * time.Minute, IdleAdmin: 15 * time.Minute}, nil
+}
+
+func hashSesion(token string) []byte { h := sha256.Sum256([]byte(token)); return h[:] }
+
+func (g *GestionSesiones) TokenCSRF(token string) string {
+	h := hmac.New(sha256.New, g.secret)
+	_, _ = h.Write([]byte("csrf:sgrc:" + token))
+	return "csrf." + base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}
+
+func (g *GestionSesiones) Validar(ctx context.Context, token string) (*middleware.Claims, error) {
+	if !strings.HasPrefix(token, "s1.") || len(token) != 46 {
+		return nil, middleware.ErrSesionNoVigente
+	}
+	claims := &middleware.Claims{}
+	var creada, vence time.Time
+	err := g.pool.QueryRow(ctx, `UPDATE public.sesion s SET ultimo_uso=now() FROM public.usuario u
+	 WHERE s.token_hash=$1 AND u.id=s.usuario_id AND s.revocada_en IS NULL AND s.vence_en>now()
+	 AND s.ultimo_uso>now()-make_interval(secs => CASE WHEN u.rol='ADMIN' THEN $2::double precision ELSE $3::double precision END)
+	 AND (u.rol<>'ADMIN' OR s.creada_en>now()-interval '8 hours')
+	 RETURNING s.usuario_id::text,s.version_sesion,s.debe_cambiar_password,s.recordarme,s.creada_en,s.vence_en`,
+		hashSesion(token), g.IdleAdmin.Seconds(), g.Idle.Seconds()).Scan(&claims.UserID, &claims.VersionSesion, &claims.DebeCambiarPassword, &claims.Recordarme, &creada, &vence)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, middleware.ErrSesionNoVigente
+	}
+	if err != nil {
+		return nil, err
+	}
+	claims.IssuedAt = jwt.NewNumericDate(creada)
+	claims.ExpiresAt = jwt.NewNumericDate(vence)
+	return claims, nil
+}
+
+// El JWT de application es un resultado interno: no sale al navegador. La
+// credencial publicada es opaca y su hash se registra antes de responder.
+func (g *GestionSesiones) Emitir(ctx context.Context, firmado, anterior string, reemplazo bool) (application.SesionEmitida, error) {
+	c := &middleware.Claims{}
+	t, err := jwt.ParseWithClaims(firmado, c, func(*jwt.Token) (any, error) { return g.secret, nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
+	if err != nil || !t.Valid {
+		return application.SesionEmitida{}, errors.New("no se pudo emitir la sesión")
+	}
+	azar := make([]byte, 32)
+	if _, err := rand.Read(azar); err != nil {
+		return application.SesionEmitida{}, err
+	}
+	credencial := "s1." + base64.RawURLEncoding.EncodeToString(azar)
+	ahora := time.Now().UTC()
+	creada, vence := ahora, c.ExpiresAt.Time
+	limite := 12 * time.Hour
+	if c.Recordarme {
+		limite = 7 * 24 * time.Hour
+	}
+	if c.Rol == "ADMIN" {
+		limite = 8 * time.Hour
+		c.Recordarme = false
+	}
+	if tope := ahora.Add(limite); vence.After(tope) {
+		vence = tope
+	}
+	tx, err := g.pool.Begin(ctx)
+	if err != nil {
+		return application.SesionEmitida{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if reemplazo {
+		var usuario string
+		var anteriorVence time.Time
+		err := tx.QueryRow(ctx, `SELECT usuario_id::text,creada_en,vence_en FROM public.sesion WHERE token_hash=$1 AND revocada_en IS NULL AND vence_en>now() FOR UPDATE`, hashSesion(anterior)).Scan(&usuario, &creada, &anteriorVence)
+		if err != nil || usuario != c.UserID {
+			return application.SesionEmitida{}, middleware.ErrSesionNoVigente
+		}
+		if vence.After(anteriorVence) {
+			vence = anteriorVence
+		}
+	}
+	// Verifica la versión otra vez para no publicar sesiones de una cuenta
+	// cuyo password/estado cambió durante el login.
+	tag, err := tx.Exec(ctx, `INSERT INTO public.sesion(token_hash,usuario_id,version_sesion,debe_cambiar_password,recordarme,creada_en,ultimo_uso,vence_en)
+	 SELECT $1,id,$3,$4,$5,$6,$7,$8 FROM public.usuario WHERE id=$2 AND estado='APROBADA' AND version_sesion=$3`, hashSesion(credencial), c.UserID, c.VersionSesion, c.DebeCambiarPassword, c.Recordarme, creada, ahora, vence)
+	if err != nil {
+		return application.SesionEmitida{}, err
+	}
+	if tag.RowsAffected() != 1 {
+		return application.SesionEmitida{}, middleware.ErrSesionNoVigente
+	}
+	if anterior != "" {
+		if _, err := tx.Exec(ctx, `UPDATE public.sesion SET revocada_en=now() WHERE token_hash=$1 AND revocada_en IS NULL`, hashSesion(anterior)); err != nil {
+			return application.SesionEmitida{}, err
+		}
+	}
+	// Retención acotada de sesiones ya inutilizables. No elimina auditoría.
+	if _, err := tx.Exec(ctx, `DELETE FROM public.sesion WHERE vence_en<now()-interval '7 days' OR revocada_en<now()-interval '7 days'`); err != nil {
+		return application.SesionEmitida{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return application.SesionEmitida{}, err
+	}
+	return application.SesionEmitida{Token: credencial, CSRF: g.TokenCSRF(credencial), Expira: vence, Recordarme: c.Recordarme}, nil
+}
+
+func (g *GestionSesiones) Revocar(ctx context.Context, token string) error {
+	_, err := g.pool.Exec(ctx, `UPDATE public.sesion SET revocada_en=now() WHERE token_hash=$1 AND revocada_en IS NULL`, hashSesion(token))
+	return err
+}
+
+func (g *GestionSesiones) Listar(ctx context.Context, usuario, token string) ([]application.SesionPublica, error) {
+	rows, err := g.pool.Query(ctx, `SELECT s.id::text,s.creada_en,s.ultimo_uso,s.vence_en,s.token_hash=$2
+ FROM public.sesion s JOIN public.usuario u ON u.id=s.usuario_id
+ WHERE s.usuario_id=$1 AND s.revocada_en IS NULL AND s.vence_en>now()
+ AND u.estado='APROBADA' AND s.version_sesion=u.version_sesion
+ AND s.ultimo_uso>now()-make_interval(secs => CASE WHEN u.rol='ADMIN' THEN $3::double precision ELSE $4::double precision END)
+ AND (u.rol<>'ADMIN' OR s.creada_en>now()-interval '8 hours')
+ ORDER BY s.creada_en DESC`, usuario, hashSesion(token), g.IdleAdmin.Seconds(), g.Idle.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	resultado := []application.SesionPublica{}
+	for rows.Next() {
+		var s application.SesionPublica
+		if err := rows.Scan(&s.ID, &s.CreadaEn, &s.UltimoUso, &s.VenceEn, &s.Actual); err != nil {
+			return nil, err
+		}
+		resultado = append(resultado, s)
+	}
+	return resultado, rows.Err()
+}
+
+func (g *GestionSesiones) RevocarID(ctx context.Context, usuario, id string) error {
+	if _, err := g.pool.Exec(ctx, `UPDATE public.sesion SET revocada_en=now() WHERE usuario_id=$1 AND id=$2 AND revocada_en IS NULL`, usuario, id); err != nil {
+		return fmt.Errorf("revocando sesión: %w", err)
+	}
+	return nil
+}

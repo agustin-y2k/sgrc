@@ -15,6 +15,10 @@ import (
 	"github.com/agustin-y2k/sgrc/internal/academic/domain"
 )
 
+// El ciclo y sus reservas usan fechas fijas para no cruzar de año según el
+// día en que se ejecutan los tests.
+const anioCicloReservasDeTest = 2026
+
 // crearMateriaConCursoDeTest arma ciclo→curso→materia mínimos para estos
 // tests — academic/infrastructure no importa reservation, así que una
 // reserva_grupo se inserta acá directo por SQL (mismos campos que reservation
@@ -23,7 +27,7 @@ func crearMateriaConCursoDeTest(t *testing.T, pool *pgxpool.Pool) (cursoID, mate
 	t.Helper()
 	ctx := context.Background()
 
-	ciclo, err := domain.NuevoCicloLectivo(NuevoID(), 2026)
+	ciclo, err := domain.NuevoCicloLectivo(NuevoID(), anioCicloReservasDeTest)
 	if err != nil {
 		t.Fatalf("error de dominio inesperado: %v", err)
 	}
@@ -53,10 +57,11 @@ func crearMateriaConCursoDeTest(t *testing.T, pool *pgxpool.Pool) (cursoID, mate
 
 func insertarReservaGrupoDeTest(t *testing.T, pool *pgxpool.Pool, materiaID string) {
 	t.Helper()
+	fecha := time.Date(anioCicloReservasDeTest, time.March, 2, 0, 0, 0, 0, time.UTC)
 	_, err := pool.Exec(context.Background(), `
 		INSERT INTO reserva_grupo (id, materia_id, nombre_docente_snapshot, fecha, hora_inicio, hora_fin, estado)
 		VALUES ($1, $2, 'Ada Lovelace', $3, '08:00', '09:00', 'CONFIRMADA')
-	`, NuevoID(), materiaID, time.Now().AddDate(0, 0, 7))
+	`, NuevoID(), materiaID, fecha)
 	if err != nil {
 		t.Fatalf("no se pudo insertar reserva_grupo de prueba: %v", err)
 	}
@@ -195,10 +200,11 @@ func cicloDeLaMateria(t *testing.T, pool *pgxpool.Pool, materiaID string) string
 
 func insertarReglaRecurrenciaDeTest(t *testing.T, pool *pgxpool.Pool, materiaID string) {
 	t.Helper()
+	desde := time.Date(anioCicloReservasDeTest, time.March, 2, 0, 0, 0, 0, time.UTC)
 	_, err := pool.Exec(context.Background(), `
 		INSERT INTO regla_recurrencia (id, materia_id, dia_semana, hora_inicio, hora_fin, fecha_inicio, fecha_fin)
 		VALUES ($1, $2, 'LUNES', '08:00', '09:00', $3, $4)
-	`, NuevoID(), materiaID, time.Now(), time.Now().AddDate(0, 0, 30))
+	`, NuevoID(), materiaID, desde, desde.AddDate(0, 0, 30))
 	if err != nil {
 		t.Fatalf("no se pudo insertar regla_recurrencia de prueba: %v", err)
 	}
@@ -328,7 +334,7 @@ func TestValidadorReservasPostgres_HayBloqueosEnElAnio_IgnoraLasNormales(t *test
 	insertarReservaGrupoDeTest(t, pool, materiaID)
 
 	v := NewValidadorReservasPostgres(pool)
-	hay, err := v.HayBloqueosEnElAnio(ctx, time.Now().AddDate(0, 0, 7).Year())
+	hay, err := v.HayBloqueosEnElAnio(ctx, anioCicloReservasDeTest)
 	if err != nil {
 		t.Fatalf("no debería fallar: %v", err)
 	}

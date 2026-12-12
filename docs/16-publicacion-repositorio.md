@@ -44,8 +44,9 @@ excluidos de Git.
 
 ## Crear una instalación
 
-Para probar en local, ejecutar `make local-init` y `make local`, como explica
-[Entorno local](15-entorno-local.md). El inicializador genera claves aleatorias
+Para una copia local nueva, ejecutar `make local-init`, `make local-db-provision`,
+`make local-migrate`, `make local-seed-admin` y `make local`. Para actualizar una
+copia existente, seguir [Hardening inmediato](19-hardening-inmediato.md). El inicializador genera claves aleatorias
 y conserva configuraciones existentes. La plantilla de entorno no contiene
 claves utilizables y no se usa directamente como configuración activa.
 

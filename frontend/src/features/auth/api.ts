@@ -125,3 +125,8 @@ export function resetearPassword(id: string) {
 
 // eliminarDefinitivamente (RF-01.9) y crearAdmin (RF-01.4) viven en
 // features/admin/api.ts, que es de donde los usa la pantalla de usuarios.
+
+/** Revoca en el servidor antes de borrar el estado local. */
+export function logout() {
+  return apiFetch<void>("/api/auth/logout", { method: "POST" })
+}
