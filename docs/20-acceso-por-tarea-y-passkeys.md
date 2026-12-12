@@ -37,6 +37,8 @@ El catálogo cerrado de `internal/shared/autorizacion` decide cada permiso en se
 
 No hay variable de entorno para desactivar MFA. La API, las URLs directas y los clientes que usan bearer también lo exigen. Un CLI administrativo que antes sólo enviaba contraseña debe implementar la ceremonia WebAuthn y actualizar su credencial con el resultado; el flujo del navegador ya lo hace. No se agrega una cuenta de servicio con excepciones.
 
+Los scripts de siembra local no inscriben llaves virtuales en cuentas existentes. Para usarlos, un cliente API debe completar MFA y guardar la credencial opaca rotada en un archivo privado (0600 o 0400); indicar ese archivo mediante `SGRC_ADMIN_SESSION_FILE`. Se verifica ADMIN y prueba de menos de cinco minutos antes de sembrar. Sin una sesión verificada, el sembrado automático de desarrollo informa que se omitió y cierra su sesión primaria; el script de usuarios locales devuelve un error claro. Las guías y la regresión usan únicamente sus bases efímeras y autenticadores de prueba.
+
 ## Sesiones y operaciones sensibles
 
 La verificación exige presencia y verificación local del usuario, origen/RP correctos, desafío vigente y firma válida. Cada desafío dura tres minutos, pertenece a usuario, sesión y propósito, y admite un solo intento de finalización. No se acepta como prueba una bandera recibida en JWT o JSON.

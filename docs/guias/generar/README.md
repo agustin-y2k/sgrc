@@ -121,3 +121,7 @@ el máximo número de migración incluido, las fechas y huellas de las imágenes
 Una captura del árbol de trabajo puede incluir cambios todavía sin release: la
 portada y el manifiesto lo indican sin cambiar la versión de la aplicación ni
 presentar un tag publicado como si ya contuviera esas modificaciones.
+## Acceso de las capturas
+
+La generación completa utiliza `localhost`, una base efímera y el flujo WebAuthn del navegador con autenticador virtual. Las claves privadas de prueba se guardan en un temporal privado y se eliminan al cerrar el stack. No se registran llaves ni se usan sesiones de una instalación real. La cuenta ficticia completa MFA antes de sembrar los escenarios; no se desactiva su exigencia en el servidor.
+

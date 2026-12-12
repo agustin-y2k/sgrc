@@ -533,9 +533,12 @@ try {
     } finally {
       resultado.fin = new Date().toISOString();
       await guardar();
-      await limpiar();
-      await rm(entorno.E2E_MFA_CARPETA, { recursive: true, force: true });
-      delete entorno.E2E_ADMIN_TOKEN;
+      try {
+        await limpiar();
+      } finally {
+        if (entorno.E2E_MFA_CARPETA) await rm(entorno.E2E_MFA_CARPETA, { recursive: true, force: true });
+        delete entorno.E2E_ADMIN_TOKEN;
+      }
     }
     if (interrumpido) break;
   }
