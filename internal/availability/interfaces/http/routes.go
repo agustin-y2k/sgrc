@@ -3,6 +3,7 @@ package http
 import (
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 )
 
@@ -18,7 +19,6 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	availability := app.Group("/api")
 
 	autenticado := aut.Requerida()
-	soloAdmin := middleware.RequireRol("ADMIN")
 
 	// La guardia cuelga de su propia ruta y no de "/admins" por lo mismo que la
 	// jornada: lo que se pide acá no es la lista de administradores sino QUIÉN
@@ -29,13 +29,13 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	guardia := app.Group("/api/guardia")
 	guardia.Get("/", autenticado, h.DisponibilidadDeAdmins)
 
-	availability.Get("/mi-horario", autenticado, soloAdmin, h.MiHorario)
-	availability.Post("/mi-horario", autenticado, soloAdmin, h.AgregarBloque)
-	availability.Patch("/mi-horario/:id", autenticado, soloAdmin, h.EditarBloque)
-	availability.Delete("/mi-horario/:id", autenticado, soloAdmin, h.EliminarBloque)
+	availability.Get("/mi-horario", autenticado, middleware.RequirePermiso(autorizacion.GuardiaPropiaGestionar), h.MiHorario)
+	availability.Post("/mi-horario", autenticado, middleware.RequirePermiso(autorizacion.GuardiaPropiaGestionar), h.AgregarBloque)
+	availability.Patch("/mi-horario/:id", autenticado, middleware.RequirePermiso(autorizacion.GuardiaPropiaGestionar), h.EditarBloque)
+	availability.Delete("/mi-horario/:id", autenticado, middleware.RequirePermiso(autorizacion.GuardiaPropiaGestionar), h.EliminarBloque)
 
-	availability.Post("/mi-excepcion", autenticado, soloAdmin, h.CargarExcepcion)
-	availability.Post("/no-disponible-ahora", autenticado, soloAdmin, h.MarcarNoDisponibleAhora)
+	availability.Post("/mi-excepcion", autenticado, middleware.RequirePermiso(autorizacion.GuardiaPropiaGestionar), h.CargarExcepcion)
+	availability.Post("/no-disponible-ahora", autenticado, middleware.RequirePermiso(autorizacion.GuardiaPropiaGestionar), h.MarcarNoDisponibleAhora)
 
 	// La jornada de la institución cuelga de /api/jornada y no de
 	// /api, aunque la sirva este mismo handler: es un dato de la
@@ -49,5 +49,5 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	// único momento en el que confirmarla.
 	jornada := app.Group("/api/jornada")
 	jornada.Get("/", autenticado, h.Jornada)
-	jornada.Put("/", autenticado, soloAdmin, h.ReemplazarJornada)
+	jornada.Put("/", autenticado, middleware.RequirePermiso(autorizacion.JornadaGestionar), h.ReemplazarJornada)
 }

@@ -94,8 +94,8 @@ func TestMotivo_VersionDeSesionVieja_PasswordCambiada(t *testing.T) {
 	if status != fiber.StatusUnauthorized {
 		t.Fatalf("esperaba 401, obtuve %d", status)
 	}
-	if motivo != MotivoPasswordCambiada {
-		t.Fatalf("esperaba %q, obtuve %q", MotivoPasswordCambiada, motivo)
+	if motivo != MotivoSeguridadCambiada {
+		t.Fatalf("esperaba %q, obtuve %q", MotivoSeguridadCambiada, motivo)
 	}
 }
 

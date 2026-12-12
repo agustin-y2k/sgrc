@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type APIRequestContext } from "@playwright/test"
 import { login } from "./helpers"
@@ -44,9 +45,7 @@ test.describe("confirmación de asignaciones con varios titulares y suplentes", 
   }
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["127.0.0.1", "localhost"]).toContain(new URL(baseURL!).hostname)
-    const ingreso = await request.post("/api/auth/login", { data: { email, password } })
-    expect(ingreso.ok()).toBeTruthy()
-    token = (await ingreso.json()).token
+    token = tokenAdminAislado()
     const ciclos = await api(request, "GET", "/api/ciclos")
     expect(ciclos.data).toHaveLength(1)
     const usuarios = await api(request, "GET", "/api/auth/usuarios?pageSize=200")

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test"
+import { completarMFAAislada } from "./mfa-aislada.mjs"
 
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? ""
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? ""
@@ -11,6 +12,7 @@ async function login(page: Page) {
   await page.getByLabel(/contraseña/i).fill(ADMIN_PASSWORD)
   await page.getByRole("button", { name: /iniciar sesión/i }).click()
   await page.waitForURL((u) => !u.pathname.endsWith("/login"))
+  await completarMFAAislada(page)
 }
 
 test.describe("modo oscuro", () => {

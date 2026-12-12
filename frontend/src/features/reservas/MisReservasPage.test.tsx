@@ -77,6 +77,23 @@ function renderPagina(estado?: { confirmacion: string }, search = "") {
 }
 
 describe("MisReservasPage", () => {
+  it.each(["OPERADOR", "AUDITOR"] as const)(
+    "%s puede leer clases sin controles de escritura",
+    async (rol) => {
+      mockUsuario({ ...DOCENTE, rol, permisos: ["reservas.todas.leer"] })
+      vi.mocked(reservasApi.listarReservas).mockResolvedValue(paginada([reserva()]))
+      renderPagina(undefined, "?vista=todas")
+      expect(await screen.findByText(/^PC 1/)).toBeVisible()
+      expect(
+        screen.queryByRole("link", { name: "Nueva reserva" })
+      ).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /^Cancelar$/ })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Cambiar computadora" })
+      ).not.toBeInTheDocument()
+      expect(adminApi.listarUsuarios).not.toHaveBeenCalled()
+    }
+  )
   beforeEach(() => {
     vi.clearAllMocks()
     mockUsuario(DOCENTE)

@@ -3,6 +3,7 @@ package http
 import (
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 )
 
@@ -17,22 +18,21 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	reservation := app.Group("/api")
 
 	autenticado := aut.Requerida()
-	soloAdmin := middleware.RequireRol("ADMIN")
 
-	reservation.Get("/reservas", autenticado, h.ListarReservas)
+	reservation.Get("/reservas", autenticado, middleware.RequireAlgunoDePermisos(autorizacion.ReservasPropiasGestionar, autorizacion.ReservasTodasLeer), h.ListarReservas)
 	reservation.Get("/calendario/reservas", autenticado, h.CalendarioCompartido)
-	reservation.Get("/reservas/:id", autenticado, h.ObtenerReserva)
-	reservation.Post("/reservas", autenticado, h.CrearReserva)
-	reservation.Post("/reservas/recurrentes", autenticado, h.CrearReservaRecurrente)
-	reservation.Post("/reservas/recurrentes/previsualizar", autenticado, h.PrevisualizarReservaRecurrente)
-	reservation.Post("/reservas/:id/cancelar", autenticado, h.CancelarReserva)
+	reservation.Get("/reservas/:id", autenticado, middleware.RequireAlgunoDePermisos(autorizacion.ReservasPropiasGestionar, autorizacion.ReservasTodasLeer), h.ObtenerReserva)
+	reservation.Post("/reservas", autenticado, middleware.RequirePermiso(autorizacion.ReservasPropiasGestionar), h.CrearReserva)
+	reservation.Post("/reservas/recurrentes", autenticado, middleware.RequirePermiso(autorizacion.ReservasPropiasGestionar), h.CrearReservaRecurrente)
+	reservation.Post("/reservas/recurrentes/previsualizar", autenticado, middleware.RequirePermiso(autorizacion.ReservasPropiasGestionar), h.PrevisualizarReservaRecurrente)
+	reservation.Post("/reservas/:id/cancelar", autenticado, middleware.RequireAlgunoDePermisos(autorizacion.ReservasPropiasGestionar, autorizacion.ReservasTodasGestionar), h.CancelarReserva)
 	// RF-08.14: cambiar una reserva de máquina sin partir la clase en dos
 	// grupos.
-	reservation.Patch("/reservas/:id/equipo", autenticado, h.CambiarEquipoDeReserva)
-	reservation.Post("/grupos/:id/cancelar", autenticado, h.CancelarOcurrenciaRecurrente)
-	reservation.Get("/grupos/:id", autenticado, h.ObtenerReservaGrupo)
-	reservation.Post("/bloqueos", autenticado, soloAdmin, h.BloquearEquipos)
-	reservation.Post("/bloqueos/:id/levantar", autenticado, soloAdmin, h.LevantarBloqueo)
+	reservation.Patch("/reservas/:id/equipo", autenticado, middleware.RequireAlgunoDePermisos(autorizacion.ReservasPropiasGestionar, autorizacion.ReservasTodasGestionar), h.CambiarEquipoDeReserva)
+	reservation.Post("/grupos/:id/cancelar", autenticado, middleware.RequireAlgunoDePermisos(autorizacion.ReservasPropiasGestionar, autorizacion.ReservasTodasGestionar), h.CancelarOcurrenciaRecurrente)
+	reservation.Get("/grupos/:id", autenticado, middleware.RequireAlgunoDePermisos(autorizacion.ReservasPropiasGestionar, autorizacion.ReservasTodasLeer), h.ObtenerReservaGrupo)
+	reservation.Post("/bloqueos", autenticado, middleware.RequirePermiso(autorizacion.ReservasTodasGestionar), h.BloquearEquipos)
+	reservation.Post("/bloqueos/:id/levantar", autenticado, middleware.RequirePermiso(autorizacion.ReservasTodasGestionar), h.LevantarBloqueo)
 
 	// RF-04.4: el calendario de una PC lo puede ver cualquier usuario
 	// autenticado.
@@ -44,12 +44,12 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	reservation.Get("/equipos-disponibles", autenticado, h.ListarEquiposDisponibles)
 
 	// RF-04.12: pedirle al que lo tiene que lo libere.
-	reservation.Post("/reservas/:id/pedido-de-liberacion", autenticado, h.PedirLiberacionDeReserva)
+	reservation.Post("/reservas/:id/pedido-de-liberacion", autenticado, middleware.RequirePermiso(autorizacion.ReservasPropiasGestionar), h.PedirLiberacionDeReserva)
 
 	// RF-08: entregas y devoluciones.
-	reservation.Get("/prestamos", autenticado, soloAdmin, h.ListarPrestamosAbiertos)
-	reservation.Post("/prestamos/por-reserva", autenticado, soloAdmin, h.EntregarPorReserva)
-	reservation.Post("/prestamos/recibir", autenticado, soloAdmin, h.RecibirEquipos)
-	reservation.Post("/prestamos", autenticado, soloAdmin, h.EntregarSuelta)
-	reservation.Get("/equipos/:equipoId/prestamos", autenticado, soloAdmin, h.HistorialDePrestamosDeEquipo)
+	reservation.Get("/prestamos", autenticado, middleware.RequirePermiso(autorizacion.PrestamosLeer), h.ListarPrestamosAbiertos)
+	reservation.Post("/prestamos/por-reserva", autenticado, middleware.RequirePermiso(autorizacion.EquiposEntregar), h.EntregarPorReserva)
+	reservation.Post("/prestamos/recibir", autenticado, middleware.RequirePermiso(autorizacion.EquiposRecibir), h.RecibirEquipos)
+	reservation.Post("/prestamos", autenticado, middleware.RequirePermiso(autorizacion.EquiposEntregar), h.EntregarSuelta)
+	reservation.Get("/equipos/:equipoId/prestamos", autenticado, middleware.RequirePermiso(autorizacion.PrestamosLeer), h.HistorialDePrestamosDeEquipo)
 }

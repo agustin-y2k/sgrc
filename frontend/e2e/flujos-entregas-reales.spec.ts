@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
 import { DOCENTE_EMAIL, DOCENTE_PASSWORD, login } from "./helpers"
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 
 test.describe("entregas reales sobre una base vacía y aislada", () => {
   test.skip(
@@ -90,15 +91,7 @@ test.describe("entregas reales sobre una base vacía y aislada", () => {
 
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["localhost", "127.0.0.1"]).toContain(new URL(baseURL!).hostname)
-    admin = (
-      await api(
-        request,
-        "POST",
-        "/api/auth/login",
-        { email: adminEmail, password: adminPassword },
-        ""
-      )
-    ).token
+    admin = tokenAdminAislado()
     expect((await api(request, "GET", "/api/ciclos")).data).toHaveLength(0)
     expect((await api(request, "GET", "/api/equipos")).data).toHaveLength(0)
     expect(await abiertos(request)).toHaveLength(0)

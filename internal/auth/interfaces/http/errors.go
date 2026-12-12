@@ -13,6 +13,8 @@ import (
 // código HTTP según docs/08-api-spec.yaml.
 func mapearError(err error) error {
 	switch {
+	case errors.Is(err, application.ErrAsignacionRolNoAutorizada):
+		return fiber.NewError(fiber.StatusForbidden, err.Error())
 	case errors.Is(err, application.ErrBajaPendiente):
 		return fiber.NewError(fiber.StatusConflict, application.ErrBajaPendiente.Error())
 	case errors.Is(err, application.ErrUsuarioModificado):

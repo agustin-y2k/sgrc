@@ -7,6 +7,9 @@ import { BotonDeTema } from "@/components/BotonDeTema"
 import { PieDeAutoria } from "@/components/PieDeAutoria"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { tienePermiso, PERMISOS_RUTA } from "@/features/auth/permisos"
+import { ETIQUETA_ROL } from "@/features/auth/types"
+import { VerificacionReciente } from "@/features/auth/VerificacionReciente"
 import { useAuth } from "@/features/auth/AuthContext"
 import { useAfuera } from "@/features/admin/entregas/useAfuera"
 import { useNoLeidas } from "@/features/notificaciones/useNoLeidas"
@@ -41,7 +44,7 @@ const ENLACES: Enlace[] = [
   // tiene que coincidir con el botón que se apretó.
   { a: "/inventario", texto: "Computadoras" },
   // RF-07.2: lo ve cualquier usuario autenticado.
-  { a: "/disponibilidad", texto: "Horario Admins" },
+  { a: "/disponibilidad", texto: "Horario de atención" },
 ]
 
 /**
@@ -122,6 +125,10 @@ function claseDeEnlaceMovil(estado: { isActive: boolean }): string {
 
 /** El grupo "Administración" de la barra de escritorio. */
 function MenuAdministracion({ afuera }: { afuera: number }) {
+  const { user } = useAuth()
+  const enlacesPermitidos = ENLACES_ADMIN.filter(
+    (e) => PERMISOS_RUTA[e.a] && tienePermiso(user, PERMISOS_RUTA[e.a])
+  )
   const [abierto, setAbierto] = useState(false)
   const contenedor = useRef<HTMLDivElement>(null)
   const disparador = useRef<HTMLButtonElement>(null)
@@ -130,7 +137,7 @@ function MenuAdministracion({ afuera }: { afuera: number }) {
   // Con el menú cerrado, estar parado en una de sus pantallas tiene que verse
   // igual: si no, en /admin/reportes la barra no marca nada y no hay forma de
   // saber dónde se está.
-  const enElGrupo = ENLACES_ADMIN.some((e) => pathname.startsWith(e.a))
+  const enElGrupo = enlacesPermitidos.some((e) => pathname.startsWith(e.a))
 
   useEffect(() => {
     setAbierto(false)
@@ -187,7 +194,7 @@ function MenuAdministracion({ afuera }: { afuera: number }) {
           aria-label="Administración"
           className="bg-superficie border-border absolute right-0 z-30 mt-1 grid w-56 gap-0.5 rounded-xl border p-1 shadow-lg"
         >
-          {ENLACES_ADMIN.map((e) => (
+          {enlacesPermitidos.map((e) => (
             <NavLink key={e.a} to={e.a} className={claseDeEnlace}>
               <TextoDeEnlaceAdmin enlace={e} afuera={afuera} />
             </NavLink>
@@ -205,8 +212,19 @@ export function AppLayout() {
   const [menuAbierto, setMenuAbierto] = useState(false)
 
   const esAdmin = user?.rol === "ADMIN"
-  const afuera = useAfuera(esAdmin && !user?.debeCambiarPassword)
-  const enlaces = esAdmin ? [...ENLACES, ENLACE_APROBACION] : ENLACES
+  const puedeEntregar = tienePermiso(user, "equipos.entregar")
+  const enlacesAdmin = ENLACES_ADMIN.filter(
+    (e) => PERMISOS_RUTA[e.a] && tienePermiso(user, PERMISOS_RUTA[e.a])
+  )
+  const afuera = useAfuera(puedeEntregar && !user?.debeCambiarPassword)
+  const enlacesBase = ENLACES.map((enlace) =>
+    enlace.a === "/reservas" && !tienePermiso(user, "reservas.propias.gestionar")
+      ? { a: "/reservas/calendario", texto: "Calendario" }
+      : enlace
+  )
+  const enlaces = tienePermiso(user, "usuarios.aprobar")
+    ? [...enlacesBase, ENLACE_APROBACION]
+    : enlacesBase
 
   const [errorDeSalida, setErrorDeSalida] = useState<string | null>(null)
   async function handleLogout() {
@@ -271,6 +289,7 @@ export function AppLayout() {
               </p>
             }
           >
+            <VerificacionReciente />
             <Outlet />
           </Suspense>
         </main>
@@ -348,7 +367,7 @@ export function AppLayout() {
               ))}
               {avisos(claseDeEnlace)}
             </div>
-            {esAdmin && <MenuAdministracion afuera={afuera} />}
+            {enlacesAdmin.length > 0 && <MenuAdministracion afuera={afuera} />}
           </nav>
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -361,7 +380,7 @@ export function AppLayout() {
                 to="/perfil"
                 onClick={cerrarMenu}
                 className="hover:bg-muted hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 sm:flex"
-                title={`${user.nombre} ${user.apellido} — ${esAdmin ? "Administración" : "Docente"}`}
+                title={`${user.nombre} ${user.apellido} — ${ETIQUETA_ROL[user.rol]}`}
               >
                 <Avatar
                   usuarioId={user.id}
@@ -398,7 +417,7 @@ export function AppLayout() {
                       {user.nombre} {user.apellido}
                     </span>
                     <span className="text-muted-foreground block truncate text-xs">
-                      Docente
+                      {ETIQUETA_ROL[user.rol]}
                     </span>
                   </span>
                 )}
@@ -489,41 +508,20 @@ export function AppLayout() {
 
             {/* Las tareas diarias quedan visibles; las opciones ocasionales
                 se agrupan para acortar el recorrido dentro del menú. */}
-            {esAdmin && (
+            {enlacesAdmin.length > 0 && (
               <>
                 <p className="text-muted-foreground border-border mt-3 border-t px-2.5 pt-3 pb-1 text-xs font-semibold tracking-wide uppercase">
                   Trabajo diario
                 </p>
-                {ENLACES_ADMIN.filter((e) =>
-                  [
-                    "/admin/entregas",
-                    "/admin/inventario",
-                    "/admin/pedidos-de-materia",
-                  ].includes(e.a)
-                ).map((e) => (
-                  <NavLink
-                    key={e.a}
-                    to={e.a}
-                    className={claseDeEnlaceMovil}
-                    onClick={cerrarMenu}
-                  >
-                    <TextoDeEnlaceAdmin enlace={e} afuera={afuera} />
-                  </NavLink>
-                ))}
-                <details className="mt-2 border-t">
-                  <summary className="cursor-pointer px-2.5 py-3 text-sm font-medium">
-                    Administración y configuración
-                  </summary>
-                  {ENLACES_ADMIN.filter(
-                    (e) =>
-                      ![
-                        "/admin/entregas",
-                        "/admin/inventario",
-                        "/admin/pedidos-de-materia",
-                        "/admin/reportes",
-                        "/admin/auditoria",
-                      ].includes(e.a)
-                  ).map((e) => (
+                {enlacesAdmin
+                  .filter((e) =>
+                    [
+                      "/admin/entregas",
+                      "/admin/inventario",
+                      "/admin/pedidos-de-materia",
+                    ].includes(e.a)
+                  )
+                  .map((e) => (
                     <NavLink
                       key={e.a}
                       to={e.a}
@@ -533,23 +531,48 @@ export function AppLayout() {
                       <TextoDeEnlaceAdmin enlace={e} afuera={afuera} />
                     </NavLink>
                   ))}
+                <details className="mt-2 border-t">
+                  <summary className="cursor-pointer px-2.5 py-3 text-sm font-medium">
+                    Administración y configuración
+                  </summary>
+                  {enlacesAdmin
+                    .filter(
+                      (e) =>
+                        ![
+                          "/admin/entregas",
+                          "/admin/inventario",
+                          "/admin/pedidos-de-materia",
+                          "/admin/reportes",
+                          "/admin/auditoria",
+                        ].includes(e.a)
+                    )
+                    .map((e) => (
+                      <NavLink
+                        key={e.a}
+                        to={e.a}
+                        className={claseDeEnlaceMovil}
+                        onClick={cerrarMenu}
+                      >
+                        <TextoDeEnlaceAdmin enlace={e} afuera={afuera} />
+                      </NavLink>
+                    ))}
                 </details>
                 <details className="border-t">
                   <summary className="cursor-pointer px-2.5 py-3 text-sm font-medium">
                     Reportes y auditoría
                   </summary>
-                  {ENLACES_ADMIN.filter((e) =>
-                    ["/admin/reportes", "/admin/auditoria"].includes(e.a)
-                  ).map((e) => (
-                    <NavLink
-                      key={e.a}
-                      to={e.a}
-                      className={claseDeEnlaceMovil}
-                      onClick={cerrarMenu}
-                    >
-                      <TextoDeEnlaceAdmin enlace={e} afuera={afuera} />
-                    </NavLink>
-                  ))}
+                  {enlacesAdmin
+                    .filter((e) => ["/admin/reportes", "/admin/auditoria"].includes(e.a))
+                    .map((e) => (
+                      <NavLink
+                        key={e.a}
+                        to={e.a}
+                        className={claseDeEnlaceMovil}
+                        onClick={cerrarMenu}
+                      >
+                        <TextoDeEnlaceAdmin enlace={e} afuera={afuera} />
+                      </NavLink>
+                    ))}
                 </details>
               </>
             )}
@@ -591,6 +614,7 @@ export function AppLayout() {
             </p>
           }
         >
+          <VerificacionReciente />
           <Outlet />
         </Suspense>
       </main>

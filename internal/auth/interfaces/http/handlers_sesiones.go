@@ -30,8 +30,15 @@ func (h *Handler) publicarSesion(c *fiber.Ctx, firmado string, reemplazo bool) (
 	if err != nil {
 		return "", fiber.NewError(fiber.StatusServiceUnavailable, "no se pudo guardar la sesión; volvé a ingresar")
 	}
+	return h.publicarSesionEmitida(c, credencial)
+}
+
+func (h *Handler) publicarSesionEmitida(c *fiber.Ctx, credencial application.SesionEmitida) (string, error) {
 	if !h.esNavegador(c) {
 		return credencial.Token, nil
+	}
+	if h.cookieSesion == "" {
+		return "", fiber.NewError(fiber.StatusServiceUnavailable, "no se pudo establecer la sesión")
 	}
 	cookie := &fiber.Cookie{Name: h.cookieSesion, Value: credencial.Token, Path: "/", HTTPOnly: true, Secure: h.cookieSegura, SameSite: "Strict", SessionOnly: !credencial.Recordarme}
 	if credencial.Recordarme {
@@ -45,7 +52,14 @@ func (h *Handler) publicarSesion(c *fiber.Ctx, firmado string, reemplazo bool) (
 }
 
 func (h *Handler) Logout(c *fiber.Ctx) error {
-	if err := h.sesiones.Revocar(c.UserContext(), middleware.TokenSesion(c, h.cookieSesion)); err != nil {
+	claims, err := claimsDelContexto(c)
+	if err != nil {
+		return err
+	}
+	if claims.SesionID == "" {
+		return fiber.ErrUnauthorized
+	}
+	if err := h.sesiones.RevocarID(c.UserContext(), claims.UserID, claims.SesionID); err != nil {
 		return fiber.NewError(fiber.StatusServiceUnavailable, "no se pudo cerrar la sesión; probá de nuevo")
 	}
 	c.Cookie(&fiber.Cookie{Name: h.cookieSesion, Value: "", Path: "/", Secure: h.cookieSegura, HTTPOnly: true, SameSite: "Strict", MaxAge: -1, Expires: time.Unix(1, 0)})

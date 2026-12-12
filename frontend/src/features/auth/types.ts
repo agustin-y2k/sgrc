@@ -1,12 +1,30 @@
 import type { PaginacionMeta } from "@/components/Paginador"
+import type { Permiso } from "@/features/auth/permisos"
 
 // Espeja internal/auth/interfaces/http/dto.go — la fuente de verdad es ese
 // archivo, no docs/08-api-spec.yaml (ver nota en api-client.ts).
 
-export type Rol = "ADMIN" | "DOCENTE"
+export type Rol = "ADMIN" | "DOCENTE" | "OPERADOR" | "AUDITOR"
+export const ETIQUETA_ROL: Record<Rol, string> = {
+  ADMIN: "Administración",
+  DOCENTE: "Docente",
+  OPERADOR: "Operador de entregas",
+  AUDITOR: "Auditor",
+}
+
+export type EstadoMFA = {
+  requerida: boolean
+  configurada: boolean
+  verificada: boolean
+  reciente: boolean
+  recuperacion: boolean
+  credenciales: { id: string; nombre: string; creadaEn: string; ultimoUso?: string }[]
+}
 export type Estado = "PENDIENTE" | "APROBADA" | "RECHAZADA" | "BAJA"
 
 export type Usuario = {
+  permisos?: Permiso[]
+  mfa?: EstadoMFA
   id: string
   nombre: string
   apellido: string

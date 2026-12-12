@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useAuth } from "@/features/auth/AuthContext"
+import { tienePermiso } from "@/features/auth/permisos"
 import * as reservasApi from "@/features/reservas/api"
 import { agruparReservas } from "@/features/reservas/types"
 import { CambiarEquipoDeReserva } from "@/features/reservas/CambiarEquipoDeReserva"
@@ -78,6 +79,8 @@ function estadoDelGrupo(grupo: GrupoDeReservas): EstadoReserva {
 
 export function MisReservasPage() {
   const { user } = useAuth()
+  const puedeGestionar = tienePermiso(user, "reservas.propias.gestionar")
+  const puedeVerTodas = tienePermiso(user, "reservas.todas.leer")
   const [params, setParams] = useSearchParams()
   const incluirCanceladas =
     params.get("canceladas") === "true" ||
@@ -152,23 +155,25 @@ export function MisReservasPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <EncabezadoDePagina
-        titulo={user?.rol === "ADMIN" ? "Reservas" : "Mis reservas"}
+        titulo={puedeVerTodas ? "Reservas" : "Mis reservas"}
         descripcion={
-          user?.rol === "ADMIN"
+          puedeVerTodas
             ? "Todas las reservas del sistema y los bloqueos administrativos."
             : "Cada tarjeta es una clase, con todas las computadoras que reservaste para ella."
         }
         accion={
-          <Button asChild>
-            <Link
-              to="/reservas/nueva"
-              state={{
-                volverA: `/reservas${params.size ? `?${params.toString()}` : ""}`,
-              }}
-            >
-              Nueva reserva
-            </Link>
-          </Button>
+          puedeGestionar && (
+            <Button asChild>
+              <Link
+                to="/reservas/nueva"
+                state={{
+                  volverA: `/reservas${params.size ? `?${params.toString()}` : ""}`,
+                }}
+              >
+                Nueva reserva
+              </Link>
+            </Button>
+          )
         }
       />
 
@@ -411,7 +416,8 @@ export function MisReservasPage() {
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <EstadoDeReserva estado={estado} />
-                    {estado === "CONFIRMADA" &&
+                    {puedeGestionar &&
+                      estado === "CONFIRMADA" &&
                       !enCurso &&
                       (!grupo.esBloqueo || user?.rol === "ADMIN") && (
                         <>
@@ -487,14 +493,14 @@ export function MisReservasPage() {
                     historial.
                   </p>
                 )}
-                {cambiandoEquipo === clave && (
+                {puedeGestionar && cambiandoEquipo === clave && (
                   <CambiarEquipoDeReserva
                     grupo={grupo}
                     onListo={() => setCambiandoEquipo(null)}
                   />
                 )}
 
-                {enCurso && (
+                {puedeGestionar && enCurso && (
                   <CancelarReserva grupo={grupo} onListo={() => setCancelando(null)} />
                 )}
               </CardContent>

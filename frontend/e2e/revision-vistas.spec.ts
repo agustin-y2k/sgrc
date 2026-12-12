@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
 import { login } from "./helpers"
@@ -64,9 +65,7 @@ test.describe("regresiones de la revisión de vistas RV-01 a RV-09", () => {
 
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["localhost", "127.0.0.1"]).toContain(new URL(baseURL!).hostname)
-    const ingreso = await request.post("/api/auth/login", { data: { email, password } })
-    expect(ingreso.ok()).toBeTruthy()
-    token = (await ingreso.json()).token
+    token = tokenAdminAislado()
     const ciclos = await api(request, "GET", "/api/ciclos")
     cicloId = ciclos.data.find((c: { activo: boolean }) => c.activo).id
     equipoId = (await api(request, "GET", "/api/equipos")).data[0].id
@@ -339,11 +338,9 @@ test.describe("regresiones de la revisión de vistas RV-01 a RV-09", () => {
     await login(page, email, password)
     await page.goto("/inventario")
     await page.getByRole("button", { name: "Ver equipos", exact: true }).click()
-    const fila = page
-      .getByRole("row")
-      .filter({
-        has: page.locator(`a[href="/inventario/equipos/${equipoId}/calendario"]`),
-      })
+    const fila = page.getByRole("row").filter({
+      has: page.locator(`a[href="/inventario/equipos/${equipoId}/calendario"]`),
+    })
     await fila.getByRole("button", { name: "Cómo entrar", exact: true }).click()
     await page.getByRole("button", { name: "Quitar", exact: true }).click()
     await expect(

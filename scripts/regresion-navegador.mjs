@@ -4,7 +4,7 @@ import { configurarBaseAislada } from "./base-aislada.mjs"
 // No lee configuraciones locales ni utiliza el proyecto Docker habitual.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const bloques = [
+  { nombre: "acceso-seguro", sembrar: true, bandera: "E2E_ACCESO_SEGURO_AISLADO", archivos: ["acceso-seguro"] },
   {nombre:"levantamiento-bloqueos",sembrar:true,bandera:"E2E_LEVANTAMIENTO_BLOQUEOS_AISLADO",archivos:["levantamiento-bloqueos"]},
  {nombre: "actividad-configuracion", sembrar:true,bandera:"E2E_ACTIVIDAD_CONFIGURACION_AISLADA",archivos:["actividad-configuracion"]},
   {
@@ -155,7 +156,7 @@ const seleccion = bloques.filter((b) => nombres.includes(b.nombre));
 const carpeta = await mkdtemp(join(tmpdir(), "sgrc-regresion-"));
 const proyecto = `sgrc-regresion-${randomBytes(5).toString("hex")}`;
 const archivoCompose = join(carpeta, "compose.json");
-const origen = `http://127.0.0.1:${await puertoLibre()}`;
+const origen = `http://localhost:${await puertoLibre()}`;
 const clave = () => randomBytes(32).toString("hex");
 const adminPassword = `Revision1!${clave()}`;
 const docentePassword = `Docente1!${clave()}`;
@@ -338,10 +339,7 @@ const fechaEscenario = new Intl.DateTimeFormat("sv-SE", { timeZone: entorno.TZ }
   .format(new Date(Date.now() + 24 * 60 * 60 * 1000));
 
 async function sembrar(clase) {
-  const { token } = await api("POST", "/api/auth/login", {
-    email: adminEmail,
-    password: adminPassword,
-  });
+  const token = entorno.E2E_ADMIN_TOKEN;
   for (const ruta of ["/api/ciclos", "/api/equipos", "/api/prestamos"]) {
     if ((await api("GET", ruta, undefined, token)).data.length)
       throw new Error("La base de regresión no está vacía");
@@ -481,9 +479,13 @@ try {
     );
     try {
       await compose("up", "-d", "--wait", "--wait-timeout", "120");
+      entorno.E2E_MFA_AISLADA = "1";
+      entorno.E2E_MFA_CARPETA = join(carpeta, bloque.nombre, "mfa");
+      await mkdir(entorno.E2E_MFA_CARPETA, { recursive: true, mode: 0o700 });
+      entorno.E2E_ADMIN_TOKEN = await ejecutar(process.execPath, [join(raiz, "scripts", "sesion-regresion.mjs")], { capturar: true });
       if (bloque.sembrar) await sembrar(bloque.clase);
       const carpetaBloque = join(carpeta, bloque.nombre);
-      await mkdir(carpetaBloque);
+      await mkdir(carpetaBloque, { recursive: true });
       const json = join(carpetaBloque, "playwright.json");
       const env = {
         ...entorno,
@@ -525,11 +527,15 @@ try {
     } catch (error) {
       resultado.estado = "FALLO";
       resultado.error = error.message;
+      const logs = await ejecutar("docker", ["compose", "-p", proyecto, "-f", archivoCompose, "logs", "--no-color", "--tail=100", "sgrc-app"], { capturar: true });
+      await writeFile(join(carpeta, `${bloque.nombre}-backend.log`), logs, { mode: 0o600 });
       console.error(`${bloque.nombre}: ${error.message}`);
     } finally {
       resultado.fin = new Date().toISOString();
       await guardar();
       await limpiar();
+      await rm(entorno.E2E_MFA_CARPETA, { recursive: true, force: true });
+      delete entorno.E2E_ADMIN_TOKEN;
     }
     if (interrumpido) break;
   }

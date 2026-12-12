@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type APIRequestContext } from "@playwright/test"
 import { login } from "./helpers"
@@ -34,9 +35,7 @@ test.describe("prioridades vigentes e históricas con base aislada", () => {
   }
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["localhost", "127.0.0.1"]).toContain(new URL(baseURL!).hostname)
-    const ingreso = await request.post("/api/auth/login", { data: { email, password } })
-    expect(ingreso.ok()).toBe(true)
-    token = (await ingreso.json()).token
+    token = tokenAdminAislado()
     const ciclo = (await api(request, "GET", "/api/ciclos")).data[0]
     anio = ciclo.anio
     equipo = (await api(request, "GET", "/api/equipos")).data.find(
@@ -97,13 +96,9 @@ test.describe("prioridades vigentes e históricas con base aislada", () => {
   }) => {
     await login(page, email, password)
     await page.goto("/admin/academico")
-    const panel = page
-      .locator('[data-slot="card"]')
-      .filter({
-        has: page
-          .locator('[data-slot="card-title"]')
-          .filter({ hasText: String(anio + 1) }),
-      })
+    const panel = page.locator('[data-slot="card"]').filter({
+      has: page.locator('[data-slot="card-title"]').filter({ hasText: String(anio + 1) }),
+    })
     await panel.getByRole("button", { name: "Cursos", exact: true }).click()
     const curso = page
       .getByText("3°91 · Orientación de prueba", { exact: true })
@@ -143,11 +138,9 @@ test.describe("prioridades vigentes e históricas con base aislada", () => {
         page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)
       )
       .toBe(true)
-    const tarjeta = page
-      .locator('[data-slot="card"]')
-      .filter({
-        has: page.getByText("Prioridades sin materias vigentes", { exact: true }),
-      })
+    const tarjeta = page.locator('[data-slot="card"]').filter({
+      has: page.getByText("Prioridades sin materias vigentes", { exact: true }),
+    })
     const axe = await new AxeBuilder({ page })
       .include('[data-slot="card"]')
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
@@ -166,11 +159,9 @@ test.describe("prioridades vigentes e históricas con base aislada", () => {
     ).toHaveLength(2)
     await login(page, email, password)
     await page.goto("/admin/inventario")
-    const tarjeta = page
-      .locator('[data-slot="card"]')
-      .filter({
-        has: page.getByText("Prioridades sin materias vigentes", { exact: true }),
-      })
+    const tarjeta = page.locator('[data-slot="card"]').filter({
+      has: page.getByText("Prioridades sin materias vigentes", { exact: true }),
+    })
     await tarjeta.getByRole("button", { name: "Quitar", exact: true }).first().click()
     await expect(
       tarjeta.getByRole("button", { name: "Quitar", exact: true })
