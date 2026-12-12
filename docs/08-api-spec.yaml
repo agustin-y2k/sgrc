@@ -3,13 +3,15 @@ info:
   title: SGRC — Sistema de Gestión y Reserva de Computadoras Educativas
   version: "1.22.0"
   description: |
-    Contrato en desarrollo sobre v1.22.0, con hardening y migraciones hasta 037.
+    Contrato en desarrollo sobre v1.22.0, con hardening y migraciones hasta 039.
     Actualizar una instalación es un paso separado de publicar esta versión.
     API mono-institucional para gestión de inventario y reservas de equipos
     informáticos. Monolito modular — un solo servicio, un solo dominio de datos.
-    `x-roles: [ADMIN]` identifica las operaciones restringidas por el middleware
-    de rol. Las demás operaciones con bearerAuth admiten usuarios autenticados,
-    sujetos a las reglas de pertenencia, estado y permisos del caso de uso.
+    Los permisos del catálogo de internal/shared/autorizacion se comprueban en
+    cada request; x-permisos y x-roles describen sus restricciones. ADMIN,
+    OPERADOR y AUDITOR requieren MFA WebAuthn después de login, también con
+    bearerAuth. x-mfa indica las ceremonias de primer factor y la prueba reciente.
+    Ver docs/20-acceso-por-tarea-y-passkeys.md para la transición.
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -53,7 +55,7 @@ components:
         Bearer. Los JWT internos del servicio no autorizan requests HTTP.
         Un 401 puede indicar X-Sesion-Motivo: expirada (incluye revocación
         individual o credencial desconocida), revocada (cuenta deshabilitada)
-        o password-cambiada (versión anterior al cambio de contraseña).
+        o seguridad-cambiada (versión anterior al cambio de contraseña o perfil).
     cookieAuth:
       type: apiKey
       in: cookie
@@ -372,6 +374,89 @@ components:
         venceEn: { type: string, format: date-time }
         actual: { type: boolean }
 
+    EstadoMFA:
+      type: object
+      required:
+      - requerida
+      - configurada
+      - verificada
+      - reciente
+      - recuperacion
+      - credenciales
+      properties:
+        requerida:
+          type: boolean
+        configurada:
+          type: boolean
+        verificada:
+          type: boolean
+        reciente:
+          type: boolean
+        recuperacion:
+          type: boolean
+        credenciales:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              nombre:
+                type: string
+              creadaEn:
+                type: string
+                format: date-time
+              ultimoUso:
+                type: string
+                format: date-time
+    DesafioMFA:
+      type: object
+      required:
+      - id
+      - opciones
+      properties:
+        id:
+          type: string
+          format: uuid
+        opciones:
+          type: object
+          description: Opciones WebAuthn públicas; convertir challenge/IDs base64url a bytes en el navegador.
+          properties:
+            publicKey:
+              type: object
+    ResultadoMFA:
+      type: object
+      required:
+      - token
+      properties:
+        token:
+          type: string
+          description: Con navegador sólo CSRF; con cliente API credencial opaca rotada. Actualizar antes de la
+            próxima petición.
+        codigosRecuperacion:
+          type: array
+          description: Sólo primer registro o reemplazo tras recuperación. Se muestran una vez; nunca registrar
+            el cuerpo.
+          items:
+            type: string
+    CompletarMFA:
+      type: object
+      required:
+      - desafioId
+      - credencial
+      properties:
+        desafioId:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+          maxLength: 100
+          description: Obligatorio sólo para registrar una llave.
+        credencial:
+          type: object
+          description: PublicKeyCredential serializada; campos binarios en base64url, sin claves privadas.
+
     Usuario:
       type: object
       properties:
@@ -379,12 +464,14 @@ components:
         nombre: { type: string }
         apellido: { type: string }
         email: { type: string }
-        rol: { type: string, enum: [ADMIN, DOCENTE] }
+        rol: { type: string, enum: [ADMIN, DOCENTE, OPERADOR, AUDITOR] }
         estado: { type: string, enum: [PENDIENTE, APROBADA, RECHAZADA, BAJA] }
         bajaPendiente: { type: boolean, description: "Hay tareas de baja pendientes. Repetir PATCH estado=BAJA las completa sin reactivar la cuenta." }
         fechaRegistro: { type: string, format: date-time }
         fechaAprobacion: { type: string, format: date-time, nullable: true }
         debeCambiarPassword: { type: boolean }
+        permisos: { type: array, items: { type: string }, description: "Capacidades de presentación; la API verifica el permiso en cada request." }
+        mfa: { $ref: "#/components/schemas/EstadoMFA", description: "Sólo en el perfil propio." }
         cursoSolicitado:
           type: string
           description: Lo que declaró al registrarse (RF-01.3). Ausente si no lo completó.
@@ -1139,13 +1226,14 @@ paths:
         "400": { description: "UUID inválido" }
         "401": { description: "Sesión ausente, inválida o revocada" }
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Crear espacio en un ciclo sin archivar (Admin)
       description: >
         Crea también su materia de reserva. Nombre normalizado, único dentro
         del ciclo. Ambas filas y su auditoría se confirman en la misma transacción.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -1185,10 +1273,11 @@ paths:
         "401": { description: "Sesión ausente, inválida o revocada" }
         "404": { description: "Espacio inexistente" }
     patch:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Renombrar espacio y su materia de reserva (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -1202,11 +1291,12 @@ paths:
         "404": { description: "Espacio inexistente" }
         "409": { description: "Estructura archivada o nombre duplicado" }
     delete:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Eliminar espacio sin reservas (Admin)
       description: Elimina también su materia de reserva; exige estructura sin archivar.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "204": { description: "Espacio eliminado, sin cuerpo" }
         "400": { description: "UUID inválido" }
@@ -1527,6 +1617,9 @@ paths:
 
   /api/auth/usuarios/{id}/promover-a-admin:
     post:
+      x-permisos: [roles.asignar]
+      x-roles: [ADMIN]
+      x-mfa: reciente
       tags: [auth]
       summary: Promover un docente a ADMIN
       description: |
@@ -1553,7 +1646,6 @@ paths:
         No hace falta el guard del último Admin (RF-01.8): esto solo agrega Admins,
         nunca los saca.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - name: id
           in: path
@@ -1570,6 +1662,9 @@ paths:
 
   /api/auth/usuarios/{id}/degradar-a-docente:
     post:
+      x-permisos: [roles.asignar]
+      x-roles: [ADMIN]
+      x-mfa: reciente
       tags: [auth]
       summary: Quitarle el rol ADMIN a un Admin
       description: |
@@ -1599,7 +1694,6 @@ paths:
         **Tiene efecto en el request siguiente**, sin volver a iniciar sesión, igual
         que promover.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - name: id
           in: path
@@ -1749,17 +1843,18 @@ paths:
 
   /api/auth/usuarios:
     get:
+      x-permisos: [usuarios.leer]
+      x-roles: [ADMIN]
       tags: [auth]
       summary: Listar usuarios (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: query
           name: estado
           schema: { type: string, enum: [PENDIENTE, APROBADA, RECHAZADA, BAJA] }
         - in: query
           name: rol
-          schema: { type: string, enum: [ADMIN, DOCENTE] }
+          schema: { type: string, enum: [ADMIN, DOCENTE, OPERADOR, AUDITOR] }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
       responses:
@@ -1817,6 +1912,9 @@ paths:
 
   /api/auth/usuarios/{id}/reset-password:
     post:
+      x-permisos: [usuarios.password.resetear]
+      x-roles: [ADMIN]
+      x-mfa: reciente
       tags: [auth]
       summary: Resetear la contraseña de un usuario a una temporal (Admin)
       description: |
@@ -1830,7 +1928,6 @@ paths:
         de baja, acceso perdido— y es el único disponible en un despliegue sin SMTP
         configurado. Sin él, esa persona no tendría forma de volver a entrar.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -1848,6 +1945,8 @@ paths:
 
   /api/auth/usuarios/{id}:
     get:
+      x-permisos: [usuarios.leer]
+      x-roles: [ADMIN]
       summary: Obtener la ficha de una persona (Admin)
       description: |
         Existe porque la API dejaba editar y borrar este recurso sin poder
@@ -1856,7 +1955,6 @@ paths:
 
         La ficha PROPIA se pide por /api/mi-perfil, que no necesita ser Admin.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -1870,6 +1968,9 @@ paths:
               schema: { $ref: '#/components/schemas/Usuario' }
         "404": { description: "No existe" }
     delete:
+      x-permisos: [usuarios.eliminar]
+      x-roles: [ADMIN]
+      x-mfa: reciente
       tags: [auth]
       summary: Eliminar definitivamente una cuenta cerrada (Admin)
       description: |
@@ -1891,7 +1992,6 @@ paths:
         consecuencias tiene: desde RF-07.6 decide si el barrido actúa en esos tramos.
         El mismo detalle queda en la auditoría.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -1926,10 +2026,12 @@ paths:
 
   /api/auth/admins:
     post:
+      x-permisos: [roles.asignar]
+      x-roles: [ADMIN]
+      x-mfa: reciente
       tags: [auth]
       summary: Crear otro Admin (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -1961,11 +2063,12 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/CicloLectivo' } }
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Crear ciclo lectivo (Admin)
       description: Solo puede existir un ciclo lectivo activo a la vez (RF-02.1).
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -2000,6 +2103,8 @@ paths:
               schema: { $ref: '#/components/schemas/CicloLectivo' }
         "404": { description: "No existe" }
     patch:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Corregir el año de un ciclo lectivo (Admin)
       description: |
@@ -2029,7 +2134,6 @@ paths:
         anterior una entrada previa sobre «el ciclo 2026» se leería después como
         si hablara de otro.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2054,6 +2158,8 @@ paths:
             text/plain:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
     delete:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Eliminar un ciclo lectivo vacío (Admin)
       description: |
@@ -2076,7 +2182,6 @@ paths:
         borrado el id no se puede resolver contra nada, así que sin el año la
         entrada diría que alguien eliminó un ciclo sin decir cuál.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2093,6 +2198,8 @@ paths:
 
   /api/ciclos/{id}/archivar:
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Archivar ciclo y opcionalmente clonar al siguiente año (Admin)
       description: |
@@ -2116,7 +2223,6 @@ paths:
         responden 409 al intentar cerrar de nuevo: un cierre legado incompleto requiere
         revisión de sus datos originales, porque no se puede reconstruir su fuente.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2151,6 +2257,9 @@ paths:
 
   /api/ciclos/{cicloId}/estructura:
     get:
+      x-permisos: [datos.exportar]
+      x-roles: [ADMIN]
+      x-mfa: reciente
       tags: [academic]
       summary: Descargar los cursos del ciclo con sus materias (Admin)
       description: |
@@ -2167,7 +2276,6 @@ paths:
         Un curso sin materias viene con la lista vacía y no se pierde del listado: es
         justamente el que hay que ver al mirar lo que falta cargar.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: cicloId
@@ -2186,6 +2294,8 @@ paths:
                     items: { $ref: '#/components/schemas/CursoConMaterias' }
         "404": { description: "El ciclo lectivo no existe" }
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Cargar cursos y materias de a muchos (Admin)
       description: |
@@ -2213,7 +2323,6 @@ paths:
         un problema de presentación, y quien tiene el archivo es el único que puede
         mostrar una vista previa antes de mandar nada.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: cicloId
@@ -2256,6 +2365,8 @@ paths:
 
   /api/cursos/{id}/copiar-materias:
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Copiar las materias de un curso a otros del mismo ciclo (Admin)
       description: |
@@ -2272,7 +2383,6 @@ paths:
         hacia otro año es armar el ciclo siguiente, y para eso están el clonado del
         archivado y la carga de la estructura entera, que mueven también los cursos.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2335,10 +2445,11 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/Curso' } }
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Crear curso en el ciclo (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: cicloId
@@ -2361,11 +2472,12 @@ paths:
 
   /api/cursos/{id}/impacto-prioridades:
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Revisar las prioridades afectadas por editar un curso (Admin)
       description: Consulta sin cambios de datos. La confirmación vuelve a comprobar la versión del impacto.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -2411,6 +2523,8 @@ paths:
               schema: { $ref: '#/components/schemas/Curso' }
         "404": { description: "No existe" }
     patch:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       description: |
         Revisar previamente POST /api/cursos/{id}/impacto-prioridades. Si el
         cambio altera marcas, exige versionImpacto y decisionPrioridades.
@@ -2421,7 +2535,6 @@ paths:
       tags: [academic]
       summary: Editar nombre de un curso (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2445,13 +2558,14 @@ paths:
         "400": { description: "Falta el año o está fuera del rango 1-15, o la división o la modalidad son demasiado largas" }
         "409": { description: "Impacto sin revisar o desactualizado, prioridades incompatibles, ciclo archivado, o ya existe otro curso con ese año, esa división y esa modalidad en el mismo ciclo (sin distinguir tildes ni mayúsculas). Dos modalidades distintas SÍ pueden tener cada una su \"1°A\"" }
     delete:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Eliminar un curso (Admin)
       description: |
         Solo permitido si ninguna de sus materias tiene reservas asociadas (RF-02.11).
         Para un curso con historial, la única opción es archivar el ciclo completo.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2481,10 +2595,11 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/Materia' } }
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Crear materia en el curso (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: cursoId
@@ -2539,10 +2654,11 @@ paths:
               schema: { $ref: '#/components/schemas/Materia' }
         "404": { description: "No existe" }
     patch:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Editar nombre de una materia (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2560,13 +2676,14 @@ paths:
         "400": { description: "El nombre está vacío o pasa los 100 caracteres" }
         "409": { description: "Materia interna de un espacio, ciclo archivado, o nombre duplicado en el mismo curso" }
     delete:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Eliminar una materia (Admin)
       description: |
         Solo permitido si no tiene reservas asociadas (RF-02.11). Con historial,
         la única opción es archivar el ciclo completo.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2596,6 +2713,8 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/DocenteMateria' } }
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Asignar docente a materia (Admin)
       description: |
@@ -2604,7 +2723,6 @@ paths:
         remociones de asignaciones; una baja concurrente incluye el vínculo
         confirmado antes de prepararse o impide asignar la cuenta deshabilitada.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: materiaId
@@ -2628,6 +2746,8 @@ paths:
 
   /api/materias/{materiaId}/docentes/{docenteMateriaId}:
     patch:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Cambiar el rol de un docente asignado (Admin)
       description: |
@@ -2639,7 +2759,6 @@ paths:
         No toca nada más que el rol. El usuario y la materia de un vínculo no se
         editan: cambiar cualquiera de los dos es otro vínculo.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: materiaId
@@ -2668,6 +2787,8 @@ paths:
         "403": { description: "Solo ADMIN" }
         "404": { description: "La asignación no existe" }
     delete:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Remover docente de materia (Admin)
       description: |
@@ -2682,7 +2803,6 @@ paths:
         paso o el commit, se conserva la asignación y las reservas; se puede
         reintentar. Los avisos se publican después de confirmar.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: materiaId
@@ -2817,6 +2937,8 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/Carro' } }
     post:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Crear carro (Admin)
       description: |
@@ -2831,7 +2953,6 @@ paths:
         La descripción NO se canoniza —no identifica nada y puede tener varios
         renglones a propósito—, sólo se le recortan los bordes.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -2868,10 +2989,11 @@ paths:
               schema: { $ref: '#/components/schemas/Carro' }
         "404": { description: "No existe" }
     patch:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Editar carro (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2890,6 +3012,8 @@ paths:
         "400": { description: "El nombre está vacío o pasa los 100 caracteres" }
         "409": { description: "Ya existe otro carro con ese nombre, sin distinguir tildes, mayúsculas ni espacios de más" }
     delete:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Dar de baja un carro (Admin)
       description: |
@@ -2911,7 +3035,6 @@ paths:
 
         Un carro dado de baja no aparece en `GET /api/carros`.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -2946,10 +3069,11 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Equipo' }
     post:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Registrar un equipo en un carro (RF-03.2, Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: carroId
@@ -3019,6 +3143,8 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Equipo' }
     post:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Registrar un equipo suelto (RF-03.15, Admin)
       description: |
@@ -3034,7 +3160,6 @@ paths:
         esa división es falsa: un proyector tiene serie —y es de lo que más se
         extravía— y un cargador no trae ninguna.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -3067,6 +3192,8 @@ paths:
 
   /api/carros/{id}/reactivar:
     post:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Devolver a circulación un carro retirado (Admin)
       description: |
@@ -3080,7 +3207,6 @@ paths:
 
         Queda auditado (`CARRO_REACTIVADO`).
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3116,6 +3242,8 @@ paths:
               schema: { $ref: '#/components/schemas/Equipo' }
         "404": { description: "No existe" }
     patch:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Editar datos de un equipo, incluyendo moverlo de carro (Admin)
       description: |
@@ -3126,7 +3254,6 @@ paths:
         Quitar `reservable` NO cancela nada: el equipo deja de ofrecerse al
         armar una reserva, pero las que ya existen siguen en pie.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3162,6 +3289,8 @@ paths:
         "400": { description: "Tipo o nombre vacíos o demasiado largos, o número de serie vacío en una computadora de carro" }
         "409": { description: "Ya existe una PC con ese identificador en el carro destino, o el número de serie ya está registrado en otra PC" }
     delete:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Dar de baja un equipo del inventario (Admin)
       description: |
@@ -3177,7 +3306,6 @@ paths:
         marcar primero que volvió. Cambiar el ESTADO sí se permite estando
         prestado — llevarle una máquina al técnico es justamente un préstamo.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3197,6 +3325,8 @@ paths:
 
   /api/equipos/{id}/reactivar:
     post:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Devolver al inventario un equipo dado de baja (Admin)
       description: |
@@ -3221,7 +3351,6 @@ paths:
 
         Queda auditado (`EQUIPO_REACTIVADO`).
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3238,6 +3367,8 @@ paths:
 
   /api/equipos/{id}/estado:
     patch:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Cambiar estado de un equipo (Admin)
       description: |
@@ -3247,7 +3378,6 @@ paths:
         paso se revierte toda la operación. Las reservas y entregas se
         coordinan con la validación del estado; los avisos salen al confirmar.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3275,6 +3405,8 @@ paths:
 
   /api/equipos/{id}/rotulo:
     patch:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Renumerar una computadora de carro conservando su identidad
       description: |
@@ -3285,7 +3417,6 @@ paths:
         carro y formularios cuyo identificadorActual ya no coincide. Registra
         anterior, nuevo, motivo y actor. No intercambia rótulos con otro equipo.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3348,6 +3479,8 @@ paths:
 
   /api/incidencias:
     post:
+      x-permisos: [incidencias.crear]
+      x-roles: [ADMIN, DOCENTE, OPERADOR]
       tags: [inventory]
       summary: Registrar incidencia sobre un equipo
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
@@ -3398,10 +3531,11 @@ paths:
               schema: { $ref: '#/components/schemas/Incidencia' }
         "404": { description: "No existe" }
     patch:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Actualizar estado de incidencia (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3491,6 +3625,8 @@ paths:
 
   /api/prestamos:
     get:
+      x-permisos: [prestamos.leer]
+      x-roles: [ADMIN, OPERADOR, AUDITOR]
       tags: [reservation]
       summary: Qué computadoras están afuera del laboratorio (Admin)
       description: |
@@ -3502,7 +3638,6 @@ paths:
         marcarse entregas convertiría el registro en una declaración en vez
         de en una constancia.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "200":
           description: Listado
@@ -3515,6 +3650,8 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Prestamo' }
     post:
+      x-permisos: [equipos.entregar]
+      x-roles: [ADMIN, OPERADOR]
       tags: [reservation]
       summary: Entregar computadoras sin reserva detrás (Admin)
       description: |
@@ -3534,7 +3671,6 @@ paths:
         `avisos` trae las reservas próximas de las máquinas entregadas. No
         impidió nada: el sistema no sabe cuánto va a durar un trámite.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -3589,6 +3725,8 @@ paths:
 
   /api/prestamos/por-reserva:
     post:
+      x-permisos: [equipos.entregar]
+      x-roles: [ADMIN, OPERADOR]
       tags: [reservation]
       summary: Entregar las computadoras de una reserva (Admin)
       description: |
@@ -3619,7 +3757,6 @@ paths:
         inesperado revierte todo el lote. Los IDs repetidos se procesan una
         sola vez, conservando el orden de su primera aparición.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -3688,6 +3825,8 @@ paths:
 
   /api/prestamos/recibir:
     post:
+      x-permisos: [equipos.recibir]
+      x-roles: [ADMIN, OPERADOR]
       tags: [reservation]
       summary: Registrar que las computadoras volvieron (Admin)
       description: |
@@ -3704,7 +3843,6 @@ paths:
         o un error inesperado revierte todo el lote. Los IDs repetidos se
         procesan una sola vez, en el orden de su primera aparición.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -3747,6 +3885,8 @@ paths:
 
   /api/equipos/{equipoId}/prestamos:
     get:
+      x-permisos: [prestamos.leer]
+      x-roles: [ADMIN, OPERADOR, AUDITOR]
       tags: [reservation]
       summary: Historial de entregas de una computadora (Admin)
       description: |
@@ -3755,7 +3895,6 @@ paths:
         reserva asociada, pero el registro de quién se llevó la máquina vale
         por sí mismo.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: equipoId
@@ -3775,6 +3914,8 @@ paths:
 
   /api/licencias:
     get:
+      x-permisos: [licencias.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Listar todas las licencias de software con su ubicación (Admin)
       description: |
@@ -3788,7 +3929,6 @@ paths:
         —hay que ir a mirar la máquina—, después de la más vencida a la que
         más le falta.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "200":
           description: Listado
@@ -3801,6 +3941,8 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Licencia' }
     post:
+      x-permisos: [licencias.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Cargar la misma licencia en varios equipos (Admin)
       description: |
@@ -3813,7 +3955,6 @@ paths:
         que ya entró. Por eso responde 201 aunque haya salteado algunas — un
         409 obligaría a la pantalla a deshacer lo que sí se creó.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -3850,6 +3991,8 @@ paths:
 
   /api/licencias/renovar:
     post:
+      x-permisos: [licencias.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Renovar varias licencias de una vez (Admin)
       description: |
@@ -3864,7 +4007,6 @@ paths:
         sacarse de encima una licencia sin verificar poniéndole días que nadie
         confirmó.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -3903,13 +4045,14 @@ paths:
 
   /api/licencias/{id}:
     get:
+      x-permisos: [licencias.gestionar]
+      x-roles: [ADMIN]
       summary: Obtener una licencia (Admin, igual que el listado)
       description: |
         Existe porque la API dejaba editar y borrar este recurso sin poder
         pedirlo: había PATCH y DELETE de esta misma dirección y ningún GET. El
         permiso es el del listado — si ya se veía en la lista, se ve solo.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3923,6 +4066,8 @@ paths:
               schema: { $ref: '#/components/schemas/Licencia' }
         "404": { description: "No existe" }
     patch:
+      x-permisos: [licencias.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Editar una licencia, incluido su vencimiento (Admin)
       description: |
@@ -3936,7 +4081,6 @@ paths:
         Para recalcularlo ahora hay que mandar además `renovadaEl` con la
         última renovación conocida — explícito, no como efecto colateral.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3959,6 +4103,8 @@ paths:
         "404": { description: "La licencia no existe" }
         "409": { description: "Esa PC ya tiene otra licencia con ese nombre" }
     delete:
+      x-permisos: [licencias.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Quitar una licencia (Admin)
       description: |
@@ -3966,7 +4112,6 @@ paths:
         reservas, ni incidencias, ni historial— así que conservarla solo
         dejaría ruido en la pantalla.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -3978,6 +4123,8 @@ paths:
 
   /api/equipos/{equipoId}/cuentas:
     get:
+      x-permisos: [credenciales.publicas.revelar]
+      x-roles: [ADMIN, DOCENTE]
       tags: [inventory]
       summary: Con qué cuentas se entra a un equipo (RF-03.22)
       description: |
@@ -4012,6 +4159,9 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/CuentaDeEquipo' }
     post:
+      x-permisos: [credenciales.gestionar]
+      x-roles: [ADMIN]
+      x-mfa: reciente
       tags: [inventory]
       summary: Anotar una cuenta de un equipo (RF-03.22, Admin)
       description: |
@@ -4024,7 +4174,6 @@ paths:
         real —la notebook que alguien configuró y nadie anotó— y sin él se
         confunde con la primera.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: equipoId
@@ -4049,6 +4198,8 @@ paths:
 
   /api/clases-de-cuenta:
     get:
+      x-permisos: [credenciales.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Las clases de cuenta ya usadas (Admin)
       description: |
@@ -4058,7 +4209,6 @@ paths:
         lista cerrada eso pediría una migración. Esto evita que convivan
         "Microsoft" y "MICROSOFT" sin cerrar la lista.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "200":
           description: "Respuesta correcta: Las clases de cuenta ya usadas (Admin)"
@@ -4071,6 +4221,8 @@ paths:
 
   /api/cuentas/{id}:
     get:
+      x-permisos: [credenciales.publicas.revelar]
+      x-roles: [ADMIN, DOCENTE]
       tags: [inventory]
       summary: Obtener una cuenta de equipo (cualquier usuario autenticado)
       description: |
@@ -4091,6 +4243,9 @@ paths:
               schema: { $ref: '#/components/schemas/CuentaDeEquipo' }
         "404": { description: "No existe esa cuenta" }
     patch:
+      x-permisos: [credenciales.gestionar]
+      x-roles: [ADMIN]
+      x-mfa: reciente
       tags: [inventory]
       summary: Corregir una cuenta de equipo (RF-03.22, Admin)
       description: |
@@ -4103,7 +4258,6 @@ paths:
         cuando alguien la cambió en la máquina y todavía no sabemos la nueva.
         Y pasar `tienePassword: false` suelta la guardada.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -4123,6 +4277,9 @@ paths:
         "404": { description: "Esa cuenta no existe" }
         "409": { description: "Ese equipo ya tiene otra cuenta con ese nombre" }
     delete:
+      x-permisos: [credenciales.gestionar]
+      x-roles: [ADMIN]
+      x-mfa: reciente
       tags: [inventory]
       summary: Quitar una cuenta de equipo (RF-03.22, Admin)
       description: |
@@ -4131,7 +4288,6 @@ paths:
         la máquina pero sigue listada es peor que no tenerla: alguien la va a
         intentar usar.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -4144,6 +4300,8 @@ paths:
 
   /api/cuentas/{id}/password:
     post:
+      x-permisos: [credenciales.publicas.revelar]
+      x-roles: [ADMIN, DOCENTE]
       tags: [inventory]
       summary: Ver la contraseña de una cuenta (RF-03.22)
       description: |
@@ -4180,10 +4338,11 @@ paths:
 
   /api/equipos/{equipoId}/licencias:
     get:
+      x-permisos: [licencias.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Licencias de un equipo puntual (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: equipoId
@@ -4206,6 +4365,8 @@ paths:
   # ══════════════════════════════
   /api/catalogo-prioridades:
     get:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Materias con su curso o espacio real del ciclo activo (Admin)
       description: |
@@ -4215,7 +4376,6 @@ paths:
         Para un curso concreto, la ausencia de modalidad/división es un dato explícito,
         diferente de los filtros generales para todas las modalidades/divisiones.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "200":
           description: Catálogo relacionado
@@ -4243,6 +4403,8 @@ paths:
 
   /api/materias-en-uso:
     get:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Nombres de materia existentes, conservado por compatibilidad (Admin)
       description: |
@@ -4251,7 +4413,6 @@ paths:
         utiliza /api/catalogo-prioridades; altas y ediciones validan combinaciones
         del ciclo activo aunque el nombre aparezca en esta lista histórica.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "200":
           description: Listado
@@ -4291,6 +4452,8 @@ paths:
 
   /api/carros/{carroId}/preferencias:
     get:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Las marcas de preferencia de todos los equipos de un carro (Admin)
       description: |
@@ -4303,7 +4466,6 @@ paths:
         eran veinte consultas para contestar una sola pregunta. Por eso es solo-Admin,
         a diferencia de la de un equipo: sólo la usa esa pantalla.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: carroId
@@ -4347,6 +4509,8 @@ paths:
 
   /api/preferencias/huerfanas:
     get:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Marcas de preferencia que ya no apuntan a ninguna materia (Admin)
       description: |
@@ -4358,7 +4522,6 @@ paths:
         La ruta literal va registrada ANTES que `/api/preferencias/{id}`: si no,
         «huerfanas» se resolvería como un id.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "200":
           description: "Respuesta correcta: Marcas de preferencia que ya no apuntan a ninguna materia (Admin)"
@@ -4371,6 +4534,8 @@ paths:
 
   /api/preferencias:
     post:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Marcar la misma preferencia en varios equipos (Admin)
       description: |
@@ -4395,7 +4560,6 @@ paths:
         validación de futuras tomas por preferencia, así que marcar un equipo ya reservado no tiene
         conflicto posible.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -4465,6 +4629,8 @@ paths:
               schema: { $ref: '#/components/schemas/PreferenciaDeEquipo' }
         "404": { description: "No existe" }
     patch:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Corregir el alcance y la prioridad de una marca (Admin)
       description: |
@@ -4479,7 +4645,6 @@ paths:
         resultante debe existir sin archivar en el ciclo activo; si no, responde 400
         y conserva la marca anterior.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -4508,6 +4673,8 @@ paths:
         "404": { description: "La marca no existe" }
         "409": { description: "El equipo ya tiene otra marca igual con ese mismo alcance" }
     delete:
+      x-permisos: [inventario.gestionar]
+      x-roles: [ADMIN]
       tags: [inventory]
       summary: Quitar una marca de preferencia (Admin)
       description: |
@@ -4515,7 +4682,6 @@ paths:
         que confirmar**: quitarla no modifica reservas existentes; cambia el orden
         y las prioridades evaluadas en futuras reservas.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -4620,6 +4786,8 @@ paths:
 
   /api/reservas/{id}/pedido-de-liberacion:
     post:
+      x-permisos: [reservas.propias.gestionar]
+      x-roles: [ADMIN, DOCENTE]
       tags: [reservation]
       summary: Pedirle a quien tiene la reserva que libere ese equipo (RF-04.12)
       description: |
@@ -4764,6 +4932,8 @@ paths:
                   meta: { $ref: '#/components/schemas/PaginationMeta' }
         "400": { description: "Filtros, porClases, page o pageSize inválidos" }
     post:
+      x-permisos: [reservas.propias.gestionar]
+      x-roles: [ADMIN, DOCENTE]
       tags: [reservations]
       summary: Crear reserva (uno o varios equipos en un solo grupo)
       description: |
@@ -4820,6 +4990,8 @@ paths:
 
   /api/reservas/recurrentes/previsualizar:
     post:
+      x-permisos: [reservas.propias.gestionar]
+      x-roles: [ADMIN, DOCENTE]
       tags: [reservations]
       summary: Comprobar equipos en todas las fechas de una serie sin crear reservas
       description: |
@@ -4880,6 +5052,8 @@ paths:
 
   /api/reservas/recurrentes:
     post:
+      x-permisos: [reservas.propias.gestionar]
+      x-roles: [ADMIN, DOCENTE]
       tags: [reservations]
       summary: Crear reserva recurrente (uno o varios equipos, valida todas las ocurrencias antes de crear)
       description: |
@@ -5006,6 +5180,8 @@ paths:
 
   /api/bloqueos/{id}/levantar:
     post:
+      x-permisos: [reservas.todas.gestionar]
+      x-roles: [ADMIN]
       tags: [reservations]
       summary: Levantar una operación completa de bloqueo (Admin)
       description: |
@@ -5024,7 +5200,6 @@ paths:
         un fallo revierte todo el lote. Los bloqueos históricos conservan la
         identidad individual asignada por la migración 033. No requiere otra migración.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: "Identidad de la operación de bloqueo." }
       requestBody:
@@ -5056,6 +5231,8 @@ paths:
 
   /api/bloqueos:
     post:
+      x-permisos: [reservas.todas.gestionar]
+      x-roles: [ADMIN]
       tags: [reservations]
       summary: Bloquear equipos en un rango horario definido, indicando por qué (Admin)
       description: |
@@ -5073,7 +5250,6 @@ paths:
         una institución se toma el laboratorio, y ese texto es el que lee el docente
         al que le cancelaron la clase.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -5280,6 +5456,8 @@ paths:
   # ══════════════════════════════
   /api/ciclos/{cicloId}/uso-equipos:
     get:
+      x-permisos: [reportes.leer]
+      x-roles: [ADMIN, AUDITOR]
       tags: [reports]
       summary: Reporte de uso por equipo (Admin)
       description: |
@@ -5289,7 +5467,6 @@ paths:
         porque no tienen materia. Lo que NO cuenta es `NO_RETIRADA`: una clase
         que nadie fue a buscar no es una clase dada (RF-08.10).
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: cicloId
@@ -5326,6 +5503,8 @@ paths:
 
   /api/ciclos/{cicloId}/uso-docentes:
     get:
+      x-permisos: [reportes.leer]
+      x-roles: [ADMIN, AUDITOR]
       tags: [reports]
       summary: Reporte de uso por docente (Admin)
       description: |
@@ -5337,7 +5516,6 @@ paths:
         ocho equipos durante una hora suman 480 minutos. Incluye reservas
         futuras; no mide horas de clase ni uso efectivo.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: cicloId
@@ -5379,6 +5557,8 @@ paths:
 
   /api/historico/{anio}/uso-equipos:
     get:
+      x-permisos: [reportes.leer]
+      x-roles: [ADMIN, AUDITOR]
       tags: [reports]
       summary: Estadísticas de un ciclo lectivo ya archivado (Admin)
       description: |
@@ -5386,7 +5566,6 @@ paths:
         disponible para años archivados, ya que sus ReservaGrupo/Reserva se
         eliminaron físicamente al archivar (ver RF-02.4).
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: anio
@@ -5426,6 +5605,8 @@ paths:
 
   /api/incidencias/resumen/por-equipo:
     get:
+      x-permisos: [reportes.leer]
+      x-roles: [ADMIN, AUDITOR]
       tags: [reports]
       summary: Incidencias agregadas por equipo (RF-06.3, Admin)
       description: |
@@ -5433,7 +5614,6 @@ paths:
         que no está en ningún carro (015): al proyector también se le rompe la
         lámpara.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: query
           name: desde
@@ -5684,10 +5864,11 @@ paths:
 
   /api/mi-horario:
     get:
+      x-permisos: [guardia.propia.gestionar]
+      x-roles: [ADMIN, OPERADOR]
       tags: [availability]
       summary: Ver mi propio horario semanal (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "200":
           description: "Respuesta correcta: Ver mi propio horario semanal (Admin)"
@@ -5698,11 +5879,12 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/BloqueHorarioAdmin' } }
     post:
+      x-permisos: [guardia.propia.gestionar]
+      x-roles: [ADMIN, OPERADOR]
       tags: [availability]
       summary: Agregar un bloque a mi horario semanal (Admin)
       description: Aplica de inmediato para todas las semanas futuras (RF-07.3) — no requiere ninguna acción de "propagar".
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -5727,11 +5909,12 @@ paths:
 
   /api/mi-horario/{id}:
     patch:
+      x-permisos: [guardia.propia.gestionar]
+      x-roles: [ADMIN, OPERADOR]
       tags: [availability]
       summary: Editar un bloque de mi horario semanal (Admin)
       description: El cambio aplica desde ahora para todas las semanas futuras — no versiona el pasado, porque no hay nada materializado que preservar.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -5757,10 +5940,11 @@ paths:
             text/plain:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
     delete:
+      x-permisos: [guardia.propia.gestionar]
+      x-roles: [ADMIN, OPERADOR]
       tags: [availability]
       summary: Eliminar un bloque de mi horario semanal (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: id
@@ -5771,6 +5955,8 @@ paths:
 
   /api/mi-excepcion:
     post:
+      x-permisos: [guardia.propia.gestionar]
+      x-roles: [ADMIN, OPERADOR]
       tags: [availability]
       summary: Cargar una excepción puntual (horario distinto o ausencia) para una fecha (Admin)
       description: |
@@ -5778,7 +5964,6 @@ paths:
         Un usuario solo puede tener una excepción por fecha (UNIQUE usuario_id+fecha);
         volver a postear para la misma fecha reemplaza la excepción anterior.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -5798,13 +5983,14 @@ paths:
 
   /api/no-disponible-ahora:
     post:
+      x-permisos: [guardia.propia.gestionar]
+      x-roles: [ADMIN, OPERADOR]
       tags: [availability]
       summary: Marcarme como no disponible por el resto de hoy (Admin)
       description: |
         Atajo de un solo paso equivalente a cargar una excepción NO_DISPONIBLE para
         la fecha de hoy (RF-07.5) — útil para "llegué tarde" o "hoy no puedo estar".
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "201": { description: "Marcado como no disponible por hoy" }
 
@@ -5835,10 +6021,11 @@ paths:
 
   /api/historico/{anio}/uso-docentes:
     get:
+      x-permisos: [reportes.leer]
+      x-roles: [ADMIN, AUDITOR]
       tags: [reports]
       summary: Histórico de uso por docente de un año archivado (RF-06.4, Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: anio
@@ -5851,6 +6038,8 @@ paths:
 
   /api/incidencias/resumen/por-carro:
     get:
+      x-permisos: [reportes.leer]
+      x-roles: [ADMIN, AUDITOR]
       tags: [reports]
       summary: Incidencias agregadas por carro (RF-06.3, Admin)
       description: |
@@ -5861,7 +6050,6 @@ paths:
         aparecen: no pertenecen a ninguno. Sus incidencias se ven en
         `/api/incidencias/resumen/por-equipo`.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: query
           name: desde
@@ -5928,6 +6116,8 @@ paths:
 
   /api/inventario/estado:
     get:
+      x-permisos: [inventario.estado.leer]
+      x-roles: [ADMIN, OPERADOR, AUDITOR]
       tags: [reports]
       summary: Estado del parque de equipos, por carro (RF-06.5, Admin)
       description: |
@@ -5941,7 +6131,6 @@ paths:
         y contarlos haría crecer el número para siempre. Los equipos sueltos
         (RF-03.16) van en una fila final sin `carroId` ni `carroNombre`.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "401": { description: "Sesión ausente o inválida" }
         "403": { description: "Sólo administradores" }
@@ -5966,6 +6155,8 @@ paths:
 
   /api/inventario/fuera-de-circulacion:
     get:
+      x-permisos: [inventario.estado.leer]
+      x-roles: [ADMIN, OPERADOR, AUDITOR]
       tags: [reports]
       summary: Equipos que hoy no se pueden reservar, con su falla (RF-06.6, Admin)
       description: |
@@ -5981,7 +6172,6 @@ paths:
         Los dados de baja no se listan. Describe el estado de HOY: no acepta
         rango de fechas.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       responses:
         "401": { description: "Sesión ausente o inválida" }
         "403": { description: "Sólo administradores" }
@@ -6007,6 +6197,8 @@ paths:
 
   /api/incidencias/resumen/por-categoria:
     get:
+      x-permisos: [reportes.leer]
+      x-roles: [ADMIN, AUDITOR]
       tags: [reports]
       summary: Incidencias agrupadas por tipo de falla (RF-06.7, Admin)
       description: |
@@ -6024,7 +6216,6 @@ paths:
         No depende del ciclo lectivo (RF-06.3), pero sí acepta rango: cuenta
         hechos fechados.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: query
           name: desde
@@ -6112,6 +6303,8 @@ paths:
   # ─────────────────────────────────────────
   /api/ciclos/{cicloId}/asignaciones:
     get:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Quién dicta qué en un ciclo (Admin)
       description: |
@@ -6133,7 +6326,6 @@ paths:
         los endpoints de `/materias/{materiaId}/docentes`, que devuelven la
         fila cruda. Éste es para mostrarla.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: cicloId
@@ -6165,6 +6357,8 @@ paths:
 
   /api/docentes/{usuarioId}/materias:
     get:
+      x-permisos: [materias.docente.leer]
+      x-roles: [ADMIN, OPERADOR]
       tags: [academic]
       summary: En qué materias está asignada otra persona (Admin)
       description: |
@@ -6177,7 +6371,6 @@ paths:
         Solo Admin: es el único rol que opera el mostrador, y saber qué dicta
         otro no le hace falta a nadie más.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - in: path
           name: usuarioId
@@ -6272,6 +6465,8 @@ paths:
   # ─────────────────────────────────────────
   /api/pedidos-de-materia:
     post:
+      x-permisos: [materias.solicitar]
+      x-roles: [ADMIN, DOCENTE]
       tags: [academic]
       summary: Pedir poder dictar una materia
       description: >
@@ -6301,10 +6496,11 @@ paths:
         "400": { description: "Falta el motivo, o la materia se indicó de las dos formas" }
         "409": { description: "Ya dicta esa materia, o ya tiene un pedido sin resolver" }
     get:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Listar pedidos (Admin)
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - { name: pendientes, in: query, schema: { type: boolean }, description: "Solo los que faltan resolver" }
       responses:
@@ -6334,6 +6530,8 @@ paths:
 
   /api/pedidos-de-materia/{id}/resolver:
     post:
+      x-permisos: [academico.gestionar]
+      x-roles: [ADMIN]
       tags: [academic]
       summary: Aprobar o rechazar un pedido (Admin)
       description: |
@@ -6352,7 +6550,6 @@ paths:
         envíen otros valores, y no repite la creación, asignación ni el aviso.
         Intentar la decisión opuesta devuelve 409.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -6566,6 +6763,8 @@ paths:
 
   /api/ciclos/{cicloId}/actividad:
     get:
+      x-permisos: [reportes.leer]
+      x-roles: [ADMIN, AUDITOR]
       tags: [reporting]
       summary: Separar reservas y entregas efectivas del ciclo (Admin)
       description: >
@@ -6578,7 +6777,6 @@ paths:
         devuelve el resumen sellado completo, o disponible=false si ese detalle
         todavía no existía. El histórico no acepta filtros de fecha.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
       parameters:
         - { name: cicloId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: desde, in: query, schema: { type: string, format: date } }
@@ -6592,3 +6790,288 @@ paths:
         "400": { description: Ciclo o rango inválido, o filtros sobre un histórico sellado }
         "401": { description: Sin autenticación }
         "403": { description: Requiere administrador }
+
+  /api/auth/mfa/:
+    get:
+      tags:
+      - auth
+      summary: Consultar el estado y las llaves MFA propias
+      security: &id001
+      - bearerAuth: []
+      - cookieAuth: []
+      x-mfa: primaria
+      responses:
+        '200':
+          description: Operación completada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoMFA'
+        '401':
+          description: Sesión inválida o revocada
+        '403':
+          description: Permiso, prueba reciente o verificación insuficientes; X-MFA-Requerida indica verificacion
+            o reciente
+        '429':
+          description: Demasiados intentos
+  /api/auth/mfa/registro/inicio:
+    post:
+      tags:
+      - auth
+      summary: Iniciar registro de passkey
+      security: *id001
+      x-mfa: primaria
+      responses:
+        '200':
+          description: Operación completada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesafioMFA'
+        '401':
+          description: Sesión inválida o revocada
+        '403':
+          description: Permiso, prueba reciente o verificación insuficientes; X-MFA-Requerida indica verificacion
+            o reciente
+        '429':
+          description: Demasiados intentos
+  /api/auth/mfa/registro/fin:
+    post:
+      tags:
+      - auth
+      summary: Completar registro y rotar la credencial de sesión
+      security: *id001
+      x-mfa: primaria
+      responses:
+        '200':
+          description: Operación completada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultadoMFA'
+        '401':
+          description: Sesión inválida o revocada
+        '403':
+          description: Permiso, prueba reciente o verificación insuficientes; X-MFA-Requerida indica verificacion
+            o reciente
+        '429':
+          description: Demasiados intentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompletarMFA'
+  /api/auth/mfa/verificacion/inicio:
+    post:
+      tags:
+      - auth
+      summary: Iniciar verificacion de passkey
+      security: *id001
+      x-mfa: primaria
+      responses:
+        '200':
+          description: Operación completada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesafioMFA'
+        '401':
+          description: Sesión inválida o revocada
+        '403':
+          description: Permiso, prueba reciente o verificación insuficientes; X-MFA-Requerida indica verificacion
+            o reciente
+        '429':
+          description: Demasiados intentos
+  /api/auth/mfa/verificacion/fin:
+    post:
+      tags:
+      - auth
+      summary: Completar verificacion y rotar la credencial de sesión
+      security: *id001
+      x-mfa: primaria
+      responses:
+        '200':
+          description: Operación completada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultadoMFA'
+        '401':
+          description: Sesión inválida o revocada
+        '403':
+          description: Permiso, prueba reciente o verificación insuficientes; X-MFA-Requerida indica verificacion
+            o reciente
+        '429':
+          description: Demasiados intentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompletarMFA'
+  /api/auth/mfa/recuperacion:
+    post:
+      tags:
+      - auth
+      summary: Consumir un código y obtener una sesión restringida a inscribir reemplazo
+      security: *id001
+      x-mfa: primaria
+      responses:
+        '200':
+          description: Operación completada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultadoMFA'
+        '401':
+          description: Sesión inválida o revocada
+        '403':
+          description: Permiso, prueba reciente o verificación insuficientes; X-MFA-Requerida indica verificacion
+            o reciente
+        '429':
+          description: Demasiados intentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - codigo
+              properties:
+                codigo:
+                  type: string
+  /api/auth/mfa/codigos/renovar:
+    post:
+      tags:
+      - auth
+      summary: Renovar códigos, revocar otras sesiones y conservar la prueba original
+      security: *id001
+      x-mfa: reciente
+      responses:
+        '200':
+          description: Operación completada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  codigosRecuperacion:
+                    type: array
+                    items:
+                      type: string
+        '401':
+          description: Sesión inválida o revocada
+        '403':
+          description: Permiso, prueba reciente o verificación insuficientes; X-MFA-Requerida indica verificacion
+            o reciente
+        '429':
+          description: Demasiados intentos
+  /api/auth/mfa/credenciales/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    delete:
+      tags:
+      - auth
+      summary: Eliminar una llave propia; se prohíbe borrar la última
+      security: *id001
+      x-mfa: reciente
+      responses:
+        '204':
+          description: Llave eliminada y otras sesiones revocadas
+        '403':
+          description: MFA reciente requerida
+        '409':
+          description: Última llave o estado incompatible
+  /api/auth/usuarios/{id}/rol:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    patch:
+      tags:
+      - auth
+      summary: Asignar perfil a otra cuenta aprobada; revoca sus sesiones y conserva historia
+      security: *id001
+      x-roles:
+      - ADMIN
+      x-permisos:
+      - roles.asignar
+      x-mfa: reciente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - rol
+              properties:
+                rol:
+                  type: string
+                  enum:
+                  - ADMIN
+                  - DOCENTE
+                  - OPERADOR
+                  - AUDITOR
+      responses:
+        '204':
+          description: Perfil asignado o sin cambios
+        '403':
+          description: Permiso o prueba insuficientes
+        '409':
+          description: Cuenta no aprobada, perfil propio o último administrador
+  /api/auth/usuarios/destinatarios-de-prestamo:
+    get:
+      tags:
+      - auth
+      summary: Proyección mínima de destinatarios aprobados del mostrador
+      security: *id001
+      x-roles:
+      - ADMIN
+      - OPERADOR
+      x-permisos:
+      - equipos.entregar
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Página de destinatarios sin email, permisos ni datos MFA
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        nombre:
+                          type: string
+                        apellido:
+                          type: string
+                  meta:
+                    type: object
+        '403':
+          description: No puede entregar equipos

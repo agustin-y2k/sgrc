@@ -5,8 +5,8 @@ name: CI
 on:
   push:
     branches: [develop, main, 'release/**', 'hotfix/**']
+  # También valida PRs apilados sobre una rama de trabajo anterior.
   pull_request:
-    branches: [develop, main, 'release/**']
   workflow_dispatch:
 
 # Un push nuevo sobre la misma rama cancela la corrida anterior: lo que
