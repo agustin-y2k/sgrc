@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
 import { login } from "./helpers"
@@ -32,9 +33,7 @@ test.describe("cambios de curso y prioridades con datos aislados", () => {
   }
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["localhost", "127.0.0.1"]).toContain(new URL(baseURL!).hostname)
-    const r = await request.post("/api/auth/login", { data: { email, password } })
-    expect(r.ok()).toBe(true)
-    token = (await r.json()).token
+    token = tokenAdminAislado()
     ciclo = (await api(request, "GET", "/api/ciclos")).data[0].id
     equipo = (await api(request, "GET", "/api/equipos")).data.find(
       (e: { identificador: number }) => e.identificador === 4

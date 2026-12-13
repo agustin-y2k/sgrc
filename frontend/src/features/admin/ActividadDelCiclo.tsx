@@ -12,12 +12,14 @@ import {
 
 import { consultarActividad, type Metricas } from "./actividad-api"
 export function ActividadDelCiclo({
+  puedeExportar,
   cicloId,
   desde,
   hasta,
   archivado,
   pausa,
 }: {
+  puedeExportar: boolean
   cicloId: string
   desde: string
   hasta: string
@@ -76,7 +78,7 @@ export function ActividadDelCiclo({
           : "Reservas del ciclo y préstamos registrados. Cada movimiento corresponde a un equipo."
       }
       alDescargar={
-        a?.disponible
+        puedeExportar && a?.disponible
           ? () =>
               descargarCSV(`actividad_${a.anio}`, [
                 ["Desglose", ...cabecera],

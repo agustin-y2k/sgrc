@@ -103,10 +103,12 @@ export function DetalleClase({
   clase,
   cerrar,
   esAdmin,
+  puedeGestionar = true,
 }: {
   clase: ClaseCalendario
   cerrar: () => void
   esAdmin: boolean
+  puedeGestionar?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
@@ -195,7 +197,7 @@ export function DetalleClase({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {(clase.propia || esAdmin) && (
+        {puedeGestionar && (clase.propia || esAdmin) && (
           <Button className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-0" asChild>
             <Link to={`/reservas?${params}`}>Gestionar reserva</Link>
           </Button>

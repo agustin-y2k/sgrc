@@ -1,11 +1,11 @@
 # Documento de Requerimientos — SGRC
 
 ## 1. Descripción general
-Plataforma web para inventario de equipos informáticos y reserva de esos equipos vinculada a cursos y materias, para uso de **una única institución educativa**. Los usuarios tienen cuenta con rol directo (`ADMIN` o `DOCENTE`).
+Plataforma web para inventario de equipos informáticos y reserva de esos equipos vinculada a cursos y materias, para uso de **una única institución educativa**. Los usuarios tienen cuenta con rol directo (`ADMIN`, `DOCENTE`, `OPERADOR` o `AUDITOR`).
 
 ## 2. Jerarquía del dominio
 ```
-Usuario (rol: ADMIN | DOCENTE, estado: PENDIENTE|APROBADA|RECHAZADA|BAJA)
+Usuario (rol: ADMIN | DOCENTE | OPERADOR | AUDITOR, estado: PENDIENTE|APROBADA|RECHAZADA|BAJA)
 ├── Carro → Equipo → Incidencia
 │                  → LicenciaSoftware
 │                  → Prestamo  (custodia física: quién lo tiene ahora)
@@ -24,7 +24,11 @@ ReservaGrupo (materia, fecha, horario — "la reserva" que percibe el docente)
 | Actor | Alcance | Creado por |
 |---|---|---|
 | `ADMIN` | Toda la institución | Otro Admin (el primero: seed) |
-| `DOCENTE` | Toda la institución | Se autorregistra, queda pendiente de aprobación de un `ADMIN` |
+| `DOCENTE` | Materias y reservas propias; inventario compartido | Se autorregistra, queda pendiente de aprobación de un `ADMIN` |
+| `OPERADOR` | Entregas, devoluciones, consulta operativa y horario propio | Un ADMIN asigna el perfil después de aprobar la cuenta |
+| `AUDITOR` | Consulta de inventario, reservas, préstamos, reportes y auditoría | Un ADMIN asigna el perfil después de aprobar la cuenta |
+
+La [matriz de permisos y MFA](20-acceso-por-tarea-y-passkeys.md) complementa las reglas históricas que nombran ADMIN/DOCENTE. Las tareas de mostrador corresponden también a OPERADOR y las lecturas de auditoría/reportes también a AUDITOR. Los perfiles son exclusivos; cambiar perfil conserva historia y revoca sesiones. Todo perfil privilegiado exige passkey después del primer factor.
 
 ## 4. Glosario
 - **Carro**: mueble con ruedas y zócalos numerados donde las notebooks se guardan y se cargan. Cuántos zócalos tiene **depende del carro**; el sistema no presupone ninguna cantidad.
@@ -53,7 +57,7 @@ ReservaGrupo (materia, fecha, horario — "la reserva" que percibe el docente)
   - Qué se hizo con los duplicados que ya estaban cargados: ver `07-modelo-datos.md` §5.
 - RF-00.2 — **La auditoría se lee.** Toda acción sensible queda registrada con quién, sobre qué, cuándo y desde qué dirección (el catálogo y el modelo están en `09-seguridad-rbac.md` §5), y el `ADMIN` puede **consultarla desde el sistema**: filtrable por acción, por qué cosa se tocó, por quién y por rango de fechas, paginada y de lo más nuevo a lo más viejo.
   - **No es un detalle de comodidad.** Escribir un registro que sólo puede leerse entrando a la base con `psql` deja el requisito cumplido a medias: el registro existe para contestar «¿quién hizo esto?» el día que alguien lo pregunta, y una respuesta que exige acceso de administrador de base de datos no está disponible para quien tiene la pregunta.
-  - **Sólo lectura, y sólo `ADMIN`.** No hay forma de editar ni de borrar una entrada por ninguna vía. Reescribir un registro de auditoría es precisamente lo que un registro de auditoría no debe permitir.
+  - **Sólo lectura, para `ADMIN` y `AUDITOR`.** No hay forma de editar ni de borrar una entrada por ninguna vía. Reescribir un registro de auditoría es precisamente lo que un registro de auditoría no debe permitir.
   - **Consultarla no se audita**: una auditoría que se audita a sí misma entierra los cambios de verdad bajo el ruido de quien fue a mirarlos.
   - **Una entrada sobrevive a la cuenta que la hizo** (RF-01.9): sigue ahí con el identificador del actor y sin su nombre. Que la persona ya no exista es parte de la respuesta, no un dato que falta.
 - RF-00.3 — **Quién puede hacer qué se decide en el servicio, no en el transporte.** Las reglas de pertenencia —«sólo podés cancelar tus propias reservas», «no podés marcar como leído un aviso ajeno», «esa conversación no es tuya»— son del dominio, y viven con él. Un llamador que no entre por HTTP tiene que toparse con la misma regla; una comprobación que sólo hace el handler la saltea sin enterarse.

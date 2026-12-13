@@ -5,6 +5,7 @@ import { getToken } from "@/lib/token-store"
 // c.Status(code).SendString(err.Error()): texto plano (Content-Type:
 // text/plain), el body ES el mensaje directamente.
 export class ApiError extends Error {
+  MFARequerida?: "verificacion" | "reciente"
   status: number
   /**
    * El cuerpo del rechazo, ya parseado, cuando vino como JSON.
@@ -40,6 +41,7 @@ export type MotivoDeRechazo =
   | "invalida"
   | "revocada"
   | "password-cambiada"
+  | "seguridad-cambiada"
   /** El backend no mandó el header (versión anterior, o un proxy lo comió). */
   | "desconocido"
 
@@ -48,6 +50,7 @@ const MOTIVOS_CONOCIDOS = new Set<MotivoDeRechazo>([
   "invalida",
   "revocada",
   "password-cambiada",
+  "seguridad-cambiada",
 ])
 
 function motivoDeRechazo(response: Response): MotivoDeRechazo {
@@ -61,6 +64,17 @@ function motivoDeRechazo(response: Response): MotivoDeRechazo {
 type ManejadorDeSesionRechazada = (mensaje: string, motivo: MotivoDeRechazo) => void
 
 let alRechazarLaSesion: ManejadorDeSesionRechazada | null = null
+
+let alPedirMFA: ((motivo: "verificacion" | "reciente") => void) | null = null
+
+export function registrarManejadorMFARequerida(
+  manejador: (motivo: "verificacion" | "reciente") => void
+): () => void {
+  alPedirMFA = manejador
+  return () => {
+    if (alPedirMFA === manejador) alPedirMFA = null
+  }
+}
 
 /** Devuelve la función para desregistrarse (útil en el cleanup de un efecto). */
 export function registrarManejadorDeSesionRechazada(
@@ -142,6 +156,11 @@ export async function exigirRespuestaExitosa(
   if (!response.ok) {
     const { mensaje, cuerpo } = await parseErrorBody(response)
     const error = new ApiError(response.status, mensaje, cuerpo)
+    const mfa = response.headers.get("X-MFA-Requerida")
+    if (response.status === 403 && (mfa === "verificacion" || mfa === "reciente")) {
+      error.MFARequerida = mfa
+      if (tokenUsado && getToken() === tokenUsado) alPedirMFA?.(mfa)
+    }
     // Solo si HABÍA token: el 401 del login son credenciales equivocadas,
     // no una sesión rechazada, y cerrar sesión ahí no tendría sentido.
     // Un request de una sesión anterior puede responder después del nuevo

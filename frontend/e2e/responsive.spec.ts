@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test"
+import { completarMFAAislada } from "./mfa-aislada.mjs"
 
 /**
  * Ninguna pantalla puede desbordar a lo ancho (RNF-07).
@@ -55,6 +56,7 @@ test("ninguna pantalla desborda a lo ancho", async ({ page }) => {
   await page.getByLabel(/contraseña/i).fill(ADMIN_PASSWORD)
   await page.getByRole("button", { name: /iniciar sesión/i }).click()
   await page.waitForURL((u) => !u.pathname.endsWith("/login"))
+  await completarMFAAislada(page)
 
   const desbordes: string[] = []
 

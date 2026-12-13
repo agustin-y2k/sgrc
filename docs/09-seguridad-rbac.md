@@ -2,7 +2,7 @@
 
 ## 1. Autenticación
 
-La configuración vigente se detalla en [Hardening inmediato](19-hardening-inmediato.md).
+La configuración vigente se detalla en [Hardening inmediato](19-hardening-inmediato.md) y [Acceso por tarea y passkeys](20-acceso-por-tarea-y-passkeys.md).
 
 - Contraseñas hasheadas con Argon2id y limitación de concurrencia e intentos.
 - Sesiones opacas con hash en PostgreSQL, revocación por sesión, límite absoluto e inactividad.
@@ -12,7 +12,8 @@ La configuración vigente se detalla en [Hardening inmediato](19-hardening-inmed
 - Sesión normal: hasta 12 horas; recordada: hasta 7 días; administración: hasta 8 horas aunque se solicite recordar. Inactividad: 30 minutos, 15 para administración. Los plazos internos configurados menores se respetan.
 - Cada request comprueba estado, rol y versión de cuenta; baja y cambio de contraseña invalidan el acceso anterior. Fallos de DB rechazan acceso.
 - Editar el perfil no extiende la sesión; cambiar contraseña conserva el límite absoluto al rotar la credencial.
-- MFA y separación de permisos administrativos corresponden a la siguiente etapa del diagnóstico: no se presentan como implementados.
+- MFA obligatorio con passkeys/WebAuthn y verificación del usuario para ADMIN, OPERADOR y AUDITOR. Prueba reciente de cinco minutos para acciones sensibles; recuperación de un solo uso sin bypass por reset de contraseña.
+- Cada ruta comprueba un permiso explícito del catálogo cerrado. Cambiar perfil revoca las sesiones anteriores y conserva historia y relaciones.
 
 ## 1.1 Ingreso con cuenta de Google
 
@@ -48,7 +49,7 @@ Las claves públicas se cachean respetando el `max-age` que declara Google, acot
 Este JWT es un contrato interno y de fixtures de pruebas. El adaptador HTTP de producción lo convierte en sesión opaca antes de responder; no acepta estos JWT como credenciales de acceso.
 
 ```json
-{ "sub": "userId", "rol": "ADMIN|DOCENTE", "nombre": "...", "apellido": "...", "dcp": true, "vs": 3, "exp": ... }
+{ "sub": "userId", "rol": "ADMIN|DOCENTE|OPERADOR|AUDITOR", "nombre": "...", "apellido": "...", "dcp": true, "vs": 3, "exp": ... }
 ```
 
 `dcp` (`debe_cambiar_password`) viaja en el token para exigir el cambio de
@@ -63,6 +64,8 @@ perfil; **ninguno se usa para autorizar**: el rol que decide es el que sale
 de la base al verificar la cuenta (§1).
 
 ## 3. Matriz RBAC
+
+La [matriz de cuatro perfiles](20-acceso-por-tarea-y-passkeys.md#perfiles) define el alcance vigente. OPERADOR entrega/recibe y publica su horario; AUDITOR consulta inventario, reservas, préstamos, reportes y auditoría sin modificar datos operativos. Ninguno accede a cuentas o contraseñas de equipos. La siguiente tabla detalla las reglas de ADMIN y DOCENTE.
 
 | Acción | Admin | Docente |
 |---|:---:|:---:|

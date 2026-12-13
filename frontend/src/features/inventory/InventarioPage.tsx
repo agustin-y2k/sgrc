@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { tienePermiso } from "@/features/auth/permisos"
 import { useAuth } from "@/features/auth/AuthContext"
 import { useEsAngosto } from "@/lib/useEsAngosto"
 import * as inventoryApi from "@/features/inventory/api"
@@ -82,21 +83,24 @@ function TablaDeEquipos({ equipos }: { equipos: Equipo[] }) {
             tiene cuentas — pero sí sabe que no tiene ninguna, y eso alcanza.
             Para un Admin está siempre, porque si no, no habría cómo anotar
             la primera. */}
-        {(esAdmin || equipo.tieneCuentas) && (
-          <Button
-            variant="outline"
-            size="sm"
-            aria-expanded={viendoCuentas?.id === equipo.id}
-            onClick={() =>
-              setViendoCuentas(viendoCuentas?.id === equipo.id ? null : equipo)
-            }
-          >
-            Cómo entrar
+        {tienePermiso(user, "credenciales.publicas.revelar") &&
+          (esAdmin || equipo.tieneCuentas) && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-expanded={viendoCuentas?.id === equipo.id}
+              onClick={() =>
+                setViendoCuentas(viendoCuentas?.id === equipo.id ? null : equipo)
+              }
+            >
+              Cómo entrar
+            </Button>
+          )}
+        {tienePermiso(user, "incidencias.crear") && (
+          <Button variant="outline" size="sm" onClick={() => setReportando(equipo)}>
+            Reportar problema
           </Button>
         )}
-        <Button variant="outline" size="sm" onClick={() => setReportando(equipo)}>
-          Reportar problema
-        </Button>
       </>
     )
   }

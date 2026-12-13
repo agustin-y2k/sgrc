@@ -11,6 +11,7 @@ function mostrar() {
   render(
     <QueryClientProvider client={cliente}>
       <HistoricoPorAnio
+        puedeExportar
         ciclos={[
           { id: "cerrado", anio: 2025, activo: false, archivado: true },
           { id: "anterior", anio: 2024, activo: false, archivado: true },

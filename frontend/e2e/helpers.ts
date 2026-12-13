@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
+import { completarMFAAislada } from "./mfa-aislada.mjs"
 
 /**
  * Credenciales de un docente ya aprobado y asignado a al menos una materia
@@ -40,6 +41,7 @@ export async function login(page: Page, email: string, password: string) {
     200
   )
   await expect(page).not.toHaveURL(/\/login$/)
+  await completarMFAAislada(page)
 }
 
 /**

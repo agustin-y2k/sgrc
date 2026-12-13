@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agustin-y2k/sgrc/internal/auth/application"
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
@@ -26,6 +27,7 @@ type GestionSesiones struct {
 	pool            *pgxpool.Pool
 	secret          []byte
 	NombreCookie    string
+	RelyingPartyID  string
 	Segura          bool
 	Idle, IdleAdmin time.Duration
 }
@@ -45,7 +47,7 @@ func NuevaGestionSesiones(pool *pgxpool.Pool, secret []byte, origen string) (*Ge
 	if !segura {
 		nombre = "sgrc_session_local"
 	}
-	return &GestionSesiones{pool: pool, secret: secret, NombreCookie: nombre, Segura: segura, Idle: 30 * time.Minute, IdleAdmin: 15 * time.Minute}, nil
+	return &GestionSesiones{pool: pool, secret: secret, NombreCookie: nombre, RelyingPartyID: u.Hostname(), Segura: segura, Idle: 30 * time.Minute, IdleAdmin: 15 * time.Minute}, nil
 }
 
 func hashSesion(token string) []byte { h := sha256.Sum256([]byte(token)); return h[:] }
@@ -64,10 +66,12 @@ func (g *GestionSesiones) Validar(ctx context.Context, token string) (*middlewar
 	var creada, vence time.Time
 	err := g.pool.QueryRow(ctx, `UPDATE public.sesion s SET ultimo_uso=now() FROM public.usuario u
 	 WHERE s.token_hash=$1 AND u.id=s.usuario_id AND s.revocada_en IS NULL AND s.vence_en>now()
-	 AND s.ultimo_uso>now()-make_interval(secs => CASE WHEN u.rol='ADMIN' THEN $2::double precision ELSE $3::double precision END)
-	 AND (u.rol<>'ADMIN' OR s.creada_en>now()-interval '8 hours')
-	 RETURNING s.usuario_id::text,s.version_sesion,s.debe_cambiar_password,s.recordarme,s.creada_en,s.vence_en`,
-		hashSesion(token), g.IdleAdmin.Seconds(), g.Idle.Seconds()).Scan(&claims.UserID, &claims.VersionSesion, &claims.DebeCambiarPassword, &claims.Recordarme, &creada, &vence)
+	 AND s.ultimo_uso>now()-make_interval(secs => CASE WHEN u.rol IN ('ADMIN','OPERADOR','AUDITOR') THEN $2::double precision ELSE $3::double precision END)
+	 AND (u.rol NOT IN ('ADMIN','OPERADOR','AUDITOR') OR s.creada_en>now()-interval '8 hours')
+	 RETURNING s.usuario_id::text,s.version_sesion,s.debe_cambiar_password,s.recordarme,s.creada_en,s.vence_en,s.id::text,
+ CASE WHEN s.mfa_recuperacion OR EXISTS(SELECT 1 FROM public.mfa_credencial c WHERE c.id=s.mfa_credencial_id AND c.usuario_id=s.usuario_id AND c.rp_id=$4)
+      THEN s.mfa_verificada_en END,s.mfa_recuperacion`,
+		hashSesion(token), g.IdleAdmin.Seconds(), g.Idle.Seconds(), g.RelyingPartyID).Scan(&claims.UserID, &claims.VersionSesion, &claims.DebeCambiarPassword, &claims.Recordarme, &creada, &vence, &claims.SesionID, &claims.MFAVerificadaEn, &claims.MFARecuperacion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, middleware.ErrSesionNoVigente
 	}
@@ -98,7 +102,7 @@ func (g *GestionSesiones) Emitir(ctx context.Context, firmado, anterior string, 
 	if c.Recordarme {
 		limite = 7 * 24 * time.Hour
 	}
-	if c.Rol == "ADMIN" {
+	if autorizacion.RequiereMFA(c.Rol) {
 		limite = 8 * time.Hour
 		c.Recordarme = false
 	}
@@ -123,8 +127,20 @@ func (g *GestionSesiones) Emitir(ctx context.Context, firmado, anterior string, 
 	}
 	// Verifica la versión otra vez para no publicar sesiones de una cuenta
 	// cuyo password/estado cambió durante el login.
-	tag, err := tx.Exec(ctx, `INSERT INTO public.sesion(token_hash,usuario_id,version_sesion,debe_cambiar_password,recordarme,creada_en,ultimo_uso,vence_en)
-	 SELECT $1,id,$3,$4,$5,$6,$7,$8 FROM public.usuario WHERE id=$2 AND estado='APROBADA' AND version_sesion=$3`, hashSesion(credencial), c.UserID, c.VersionSesion, c.DebeCambiarPassword, c.Recordarme, creada, ahora, vence)
+	consulta := `INSERT INTO public.sesion(token_hash,usuario_id,version_sesion,debe_cambiar_password,recordarme,creada_en,ultimo_uso,vence_en)
+	 SELECT $1,id,$3,$4,$5,$6,$7,$8 FROM public.usuario WHERE id=$2 AND estado='APROBADA' AND version_sesion=$3`
+	parametros := []any{hashSesion(credencial), c.UserID, c.VersionSesion, c.DebeCambiarPassword, c.Recordarme, creada, ahora, vence}
+	if reemplazo {
+		// La identidad de la sesión permanece estable para que un logout ya
+		// autenticado también cierre una credencial que acaba de rotar.
+		consulta = `UPDATE public.sesion s SET token_hash=$1,version_sesion=$3,debe_cambiar_password=$4,
+ recordarme=$5,creada_en=$6,ultimo_uso=$7,vence_en=$8,
+ mfa_verificada_en=NULL,mfa_credencial_id=NULL,mfa_recuperacion=false
+ FROM public.usuario u WHERE s.token_hash=$9 AND s.usuario_id=$2 AND u.id=s.usuario_id
+ AND s.revocada_en IS NULL AND s.vence_en>now() AND u.estado='APROBADA' AND u.version_sesion=$3`
+		parametros = append(parametros, hashSesion(anterior))
+	}
+	tag, err := tx.Exec(ctx, consulta, parametros...)
 	if err != nil {
 		return application.SesionEmitida{}, err
 	}
@@ -156,8 +172,8 @@ func (g *GestionSesiones) Listar(ctx context.Context, usuario, token string) ([]
  FROM public.sesion s JOIN public.usuario u ON u.id=s.usuario_id
  WHERE s.usuario_id=$1 AND s.revocada_en IS NULL AND s.vence_en>now()
  AND u.estado='APROBADA' AND s.version_sesion=u.version_sesion
- AND s.ultimo_uso>now()-make_interval(secs => CASE WHEN u.rol='ADMIN' THEN $3::double precision ELSE $4::double precision END)
- AND (u.rol<>'ADMIN' OR s.creada_en>now()-interval '8 hours')
+ AND s.ultimo_uso>now()-make_interval(secs => CASE WHEN u.rol IN ('ADMIN','OPERADOR','AUDITOR') THEN $3::double precision ELSE $4::double precision END)
+ AND (u.rol NOT IN ('ADMIN','OPERADOR','AUDITOR') OR s.creada_en>now()-interval '8 hours')
  ORDER BY s.creada_en DESC`, usuario, hashSesion(token), g.IdleAdmin.Seconds(), g.Idle.Seconds())
 	if err != nil {
 		return nil, err

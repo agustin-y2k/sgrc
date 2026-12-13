@@ -74,11 +74,10 @@ export function EntregaSuelta({
   // aprobadas: una pendiente todavía no es nadie para el sistema, y asociarle
   // una entrega sería darle una existencia que no tiene.
   const { data: usuarios } = useQuery({
-    queryKey: ["usuarios", "aprobados"],
+    queryKey: ["destinatarios-de-prestamo"],
     queryFn: () =>
       todasLasPaginas((pagina) =>
-        adminApi.listarUsuarios({
-          estado: "APROBADA",
+        adminApi.destinatariosDePrestamo({
           pageSize: 200,
           ...(pagina > 1 ? { page: pagina } : {}),
         })

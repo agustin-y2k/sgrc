@@ -56,12 +56,16 @@ def main():
                 return None
             raise RuntimeError(f"{method} {path}: HTTP {error.code}") from None
 
-    session = api("POST", "/api/auth/login", {
-        "email": cfg["SEED_ADMIN_EMAIL"], "password": cfg["SEED_ADMIN_PASSWORD"],
-    })
-    token = session["token"]
-    if session["debeCambiarPassword"]:
-        raise RuntimeError("El administrador local debe actualizar su contraseña primero")
+    archivo_sesion = os.environ.get("SGRC_ADMIN_SESSION_FILE")
+    if not archivo_sesion:
+        raise RuntimeError("La siembra requiere una sesión API administrativa con passkey reciente; indicar su archivo privado en SGRC_ADMIN_SESSION_FILE. No se configura MFA virtual en cuentas locales existentes.")
+    archivo = Path(archivo_sesion)
+    if not archivo.is_file() or archivo.stat().st_mode & 0o077:
+        raise RuntimeError("El archivo de sesión debe ser privado (modo 0600 o 0400)")
+    token = archivo.read_text().strip()
+    perfil = api("GET", "/api/mi-perfil", token=token)
+    if perfil.get("rol") != "ADMIN" or perfil.get("debeCambiarPassword") or not perfil.get("mfa", {}).get("reciente"):
+        raise RuntimeError("Se requiere una sesión ADMIN con contraseña vigente y passkey verificada hace menos de cinco minutos")
     usuarios = api("GET", "/api/auth/usuarios?pageSize=200", token=token)["data"]
     por_email = {user["email"]: user for user in usuarios}
     if cfg["ADMIN_AUX_EMAIL"] not in por_email:
@@ -136,7 +140,7 @@ def main():
     fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as output:
         json.dump(asignaciones, output, ensure_ascii=False, indent=2)
-    print("Listos: dos administradores y cinco docentes. Contraseñas en .env.local.")
+    print("Cuentas preparadas: dos administradores y cinco docentes. Contraseñas en .env.local; cada administrador debe completar su propio MFA.")
 
 
 if __name__ == "__main__":

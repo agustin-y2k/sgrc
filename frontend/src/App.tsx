@@ -6,6 +6,10 @@ import { LoginPage } from "@/features/auth/LoginPage"
 import { RecuperarPasswordPage } from "@/features/auth/RecuperarPasswordPage"
 import { RegistroPage } from "@/features/auth/RegistroPage"
 import { PrimeraJornadaPage } from "@/features/admin/PrimeraJornadaPage"
+import {
+  VerificarIdentidadPage,
+  RUTA_VERIFICAR_IDENTIDAD,
+} from "@/features/auth/VerificarIdentidadPage"
 import { AdminRoute } from "@/routes/AdminRoute"
 import { NoEncontrada } from "@/routes/NoEncontrada"
 import { ErrorDePantalla } from "@/routes/ErrorDePantalla"
@@ -149,6 +153,7 @@ const router = createBrowserRouter([
       // deshace enseguida, y un menú que no lleva a ningún lado se lee como
       // que el sistema está roto.
       { path: RUTA_PRIMERA_JORNADA, element: <PrimeraJornadaPage /> },
+      { path: RUTA_VERIFICAR_IDENTIDAD, element: <VerificarIdentidadPage /> },
       {
         element: <AppLayout />,
         children: [
@@ -172,7 +177,10 @@ const router = createBrowserRouter([
               },
               { path: "/reservas", element: <MisReservasPage /> },
               { path: "/reservas/calendario", element: <CalendarioReservasPage /> },
-              { path: "/reservas/nueva", element: <NuevaReservaPage /> },
+              {
+                element: <AdminRoute permiso="reservas.propias.gestionar" />,
+                children: [{ path: "/reservas/nueva", element: <NuevaReservaPage /> }],
+              },
               { path: "/inventario", element: <InventarioPage /> },
               // RF-07.2: cualquier usuario autenticado, no solo Admins. Editar
               // el horario propio está dentro de la página, condicionado al rol.
@@ -182,26 +190,62 @@ const router = createBrowserRouter([
                 element: <CalendarioEquipoPage />,
               },
               {
-                element: <AdminRoute />,
+                element: <AdminRoute permiso="usuarios.aprobar" />,
+                children: [{ path: "/admin/aprobacion", element: <AprobacionPage /> }],
+              },
+              {
+                element: <AdminRoute permiso="academico.gestionar" />,
+                children: [{ path: "/admin/academico", element: <AcademicoPage /> }],
+              },
+              {
+                element: <AdminRoute permiso="usuarios.leer" />,
+                children: [{ path: "/admin/usuarios", element: <UsuariosPage /> }],
+              },
+              {
+                element: <AdminRoute permiso="inventario.gestionar" />,
                 children: [
-                  { path: "/admin/aprobacion", element: <AprobacionPage /> },
-                  { path: "/admin/academico", element: <AcademicoPage /> },
-                  { path: "/admin/usuarios", element: <UsuariosPage /> },
                   { path: "/admin/inventario", element: <InventarioAdminPage /> },
-                  { path: "/admin/licencias", element: <LicenciasPage /> },
-                  { path: "/admin/entregas", element: <EntregasPage /> },
-                  { path: "/admin/reportes", element: <ReportesPage /> },
+                ],
+              },
+              {
+                element: <AdminRoute permiso="licencias.gestionar" />,
+                children: [{ path: "/admin/licencias", element: <LicenciasPage /> }],
+              },
+              {
+                element: <AdminRoute permiso="equipos.entregar" />,
+                children: [{ path: "/admin/entregas", element: <EntregasPage /> }],
+              },
+              {
+                element: <AdminRoute permiso="reportes.leer" />,
+                children: [{ path: "/admin/reportes", element: <ReportesPage /> }],
+              },
+              {
+                element: <AdminRoute permiso="configuracion.gestionar" />,
+                children: [
                   { path: "/admin/configuracion", element: <ConfiguracionPage /> },
-                  { path: "/admin/jornada", element: <JornadaPage /> },
-                  { path: "/admin/auditoria", element: <AuditoriaPage /> },
+                ],
+              },
+              {
+                element: <AdminRoute permiso="jornada.gestionar" />,
+                children: [{ path: "/admin/jornada", element: <JornadaPage /> }],
+              },
+              {
+                element: <AdminRoute permiso="auditoria.leer" />,
+                children: [{ path: "/admin/auditoria", element: <AuditoriaPage /> }],
+              },
+              {
+                element: <AdminRoute permiso="academico.gestionar" />,
+                children: [
                   {
                     path: "/admin/pedidos-de-materia",
                     element: <PedidosDeMateriaPage />,
                   },
-                  {
-                    path: "/admin/bloquear-equipos",
-                    element: <BloquearEquiposPage />,
-                  },
+                ],
+              },
+              {
+                element: <AdminRoute permiso="reservas.todas.gestionar" />,
+                children: [
+                  { path: "/admin/bloquear-equipos", element: <BloquearEquiposPage /> },
                 ],
               },
               // El comodín va al final y DENTRO del layout: así una dirección que

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "react-router"
+import { Link, Navigate } from "react-router"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -72,6 +72,13 @@ function ProximaReserva({ grupo, hoy }: { grupo: GrupoDeReservas; hoy: string })
 }
 
 export function InicioPage() {
+  const { user } = useAuth()
+  if (user?.rol === "OPERADOR") return <Navigate to="/admin/entregas" replace />
+  if (user?.rol === "AUDITOR") return <Navigate to="/admin/auditoria" replace />
+  return <InicioHabitual />
+}
+
+function InicioHabitual() {
   const ahora = useAhora()
   const { user } = useAuth()
   const esAdmin = user?.rol === "ADMIN"

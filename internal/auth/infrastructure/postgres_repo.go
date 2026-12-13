@@ -276,7 +276,7 @@ func (r *PostgresRepo) CambiarEstado(ctx context.Context, anterior *domain.Usuar
 }
 
 func (r *PostgresRepo) CambiarRol(ctx context.Context, anterior *domain.Usuario, nuevo domain.Rol) (*domain.Usuario, error) {
-	return r.actualizarUsuario(ctx, anterior.ID, `UPDATE usuario SET rol=$2
+	return r.actualizarUsuario(ctx, anterior.ID, `UPDATE usuario SET rol=$2,version_sesion=version_sesion+1
   WHERE id=$1 AND estado=$3 AND rol=$4`,
 		anterior.ID, string(nuevo), string(anterior.Estado), string(anterior.Rol))
 }

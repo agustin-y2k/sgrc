@@ -1,3 +1,5 @@
+import { useAuth } from "@/features/auth/AuthContext"
+import { tienePermiso } from "@/features/auth/permisos"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
@@ -31,6 +33,8 @@ import { EncabezadoDePagina } from "@/components/EncabezadoDePagina"
 
 // RF-06: reportes de uso e incidencias del ciclo lectivo elegido.
 export function ReportesPage() {
+  const { user } = useAuth()
+  const puedeExportar = tienePermiso(user, "datos.exportar")
   const [cicloId, setCicloId] = useState("")
   const [desde, setDesde] = useState("")
   const [hasta, setHasta] = useState("")
@@ -242,6 +246,7 @@ export function ReportesPage() {
 
       <div className="grid gap-4">
         <ActividadDelCiclo
+          puedeExportar={puedeExportar}
           cicloId={cicloElegido}
           desde={desde}
           hasta={hasta}
@@ -259,7 +264,7 @@ export function ReportesPage() {
             `${filasUsoEquipos.length} ${filasUsoEquipos.length === 1 ? "equipo usado" : "equipos usados"} · ${totalReservasEquipos} reservas · ${formatearDuracion(totalMinutosEquipos)} en total`
           }
           alDescargar={
-            filasUsoEquipos.length > 0
+            puedeExportar && filasUsoEquipos.length > 0
               ? () =>
                   descargarCSV(`uso-por-equipo_${sufijo}`, [
                     ["Equipo", "Carro", "Reservas", "Minutos reservados", "% del total"],
@@ -325,7 +330,7 @@ export function ReportesPage() {
             `${filasUsoDocentes.length} ${filasUsoDocentes.length === 1 ? "docente" : "docentes"} · ${totalReservasDocentes} reservas · ${formatearDuracion(totalMinutosDocentes)} en total`
           }
           alDescargar={
-            filasUsoDocentes.length > 0
+            puedeExportar && filasUsoDocentes.length > 0
               ? () =>
                   descargarCSV(`uso-por-docente_${sufijo}`, [
                     ["Docente", "Reservas", "Minutos reservados", "% del total"],
@@ -393,7 +398,7 @@ export function ReportesPage() {
             )
           }
           alDescargar={
-            filasIncidenciasEquipo.length > 0
+            puedeExportar && filasIncidenciasEquipo.length > 0
               ? () =>
                   descargarCSV(`incidencias-por-equipo${rango}`, [
                     [
@@ -484,7 +489,7 @@ export function ReportesPage() {
             `${totalIncidenciasCarro} incidencias repartidas en ${filasIncidenciasCarro.length} ${filasIncidenciasCarro.length === 1 ? "carro" : "carros"}`
           }
           alDescargar={
-            filasIncidenciasCarro.length > 0
+            puedeExportar && filasIncidenciasCarro.length > 0
               ? () =>
                   descargarCSV(`incidencias-por-carro${rango}`, [
                     ["Carro", "Total", "Abiertas", "Graves", "% del total"],
@@ -543,7 +548,7 @@ export function ReportesPage() {
             `${parqueDisponible} de ${parqueTotal} disponibles · ${parqueAfuera} fuera de circulación`
           }
           alDescargar={
-            filasInventario.length > 0
+            puedeExportar && filasInventario.length > 0
               ? () =>
                   descargarCSV(`estado-inventario_actual.csv`, [
                     [
@@ -611,7 +616,7 @@ export function ReportesPage() {
             }`
           }
           alDescargar={
-            filasFuera.length > 0
+            puedeExportar && filasFuera.length > 0
               ? () =>
                   descargarCSV(`equipos-fuera-de-circulacion_actual.csv`, [
                     ["Equipo", "Carro", "Estado", "Falla", "Detalle"],
@@ -673,7 +678,7 @@ export function ReportesPage() {
             `${totalPorCategoria} incidencias en ${filasCategoria.length} ${filasCategoria.length === 1 ? "tipo de falla" : "tipos de falla"}`
           }
           alDescargar={
-            filasCategoria.length > 0
+            puedeExportar && filasCategoria.length > 0
               ? () =>
                   descargarCSV(`incidencias-por-categoria${rango}.csv`, [
                     ["Falla", "Total", "Abiertas", "Equipos alcanzados"],
@@ -726,7 +731,9 @@ export function ReportesPage() {
           )}
         </Seccion>
       </div>
-      {ciclosListos && <HistoricoPorAnio ciclos={listaCiclos} />}
+      {ciclosListos && (
+        <HistoricoPorAnio ciclos={listaCiclos} puedeExportar={puedeExportar} />
+      )}
     </div>
   )
 }

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { tienePermiso } from "@/features/auth/permisos"
 import { useAuth } from "@/features/auth/AuthContext"
 import * as inventoryApi from "@/features/inventory/api"
 import type {
@@ -429,6 +430,12 @@ function Formulario({
 }
 
 export function CuentasDeEquipo({ equipo }: { equipo: Equipo }) {
+  const { user } = useAuth()
+  if (!tienePermiso(user, "credenciales.publicas.revelar")) return null
+  return <CuentasAutorizadas equipo={equipo} />
+}
+
+function CuentasAutorizadas({ equipo }: { equipo: Equipo }) {
   const { user } = useAuth()
   const esAdmin = user?.rol === "ADMIN"
   const [agregando, setAgregando] = useState(false)

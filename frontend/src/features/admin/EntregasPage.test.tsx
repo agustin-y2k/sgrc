@@ -338,7 +338,7 @@ describe("EntregasPage", () => {
     })
     // Las cuentas aprobadas: se ofrecen para reconocer a quien viene al
     // mostrador, sin dejar de admitir a quien no tiene ninguna.
-    vi.mocked(adminApi.listarUsuarios).mockResolvedValue({
+    vi.mocked(adminApi.destinatariosDePrestamo).mockResolvedValue({
       data: [usuario()],
       meta: { total: 1, page: 1, pageSize: 200 },
     })

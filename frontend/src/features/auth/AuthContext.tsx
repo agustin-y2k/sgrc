@@ -90,7 +90,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // persona reintentando sin entender por qué no entra. El motivo lo dice
       // el backend en un header, no el texto del mensaje ni una suposición
       // nuestra sobre si estaba usando el sistema.
-      if (motivo === "revocada" || motivo === "password-cambiada") {
+      if (
+        motivo === "revocada" ||
+        motivo === "password-cambiada" ||
+        motivo === "seguridad-cambiada"
+      ) {
         setMotivoDeCierre(mensaje)
         return
       }
@@ -106,37 +110,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Al bootear, si hay un token guardado, valida que siga siendo válido
   // contra el backend (no hay lista de revocación local — GET /me es la única
   // forma de confirmarlo) e hidrata el usuario completo.
-  const loadUser = useCallback(async () => {
-    const token = getToken()
-    const solicitud = ++solicitudActual.current
-    if (!token) {
-      cerrarSesion()
-      return
-    }
-    setIsLoading(true)
-    try {
-      const usuario = await authApi.me()
-      if (solicitud !== solicitudActual.current || token !== getToken()) return
-      descartarBorradorDeOtraCuenta(usuario.id)
-      setUser(usuario)
-      setErrorDeSesion(null)
-    } catch (err) {
-      if (solicitud !== solicitudActual.current || token !== getToken()) return
-      const tokenRechazado =
-        err instanceof ApiError && (err.status === 401 || err.status === 403)
-      if (tokenRechazado) {
+  const loadUser = useCallback(
+    async (silencioso = false) => {
+      const token = getToken()
+      const solicitud = ++solicitudActual.current
+      if (!token) {
         cerrarSesion()
-      } else {
-        // Se conserva el token a propósito: la sesión probablemente sigue
-        // siendo válida, lo que falló es la conexión.
-        setUser(null)
-        setErrorDeSesion("No se pudo verificar tu sesión. Revisá tu conexión.")
+        return
       }
-      throw err
-    } finally {
-      if (solicitud === solicitudActual.current) setIsLoading(false)
-    }
-  }, [cerrarSesion])
+      if (!silencioso) setIsLoading(true)
+      try {
+        const usuario = await authApi.me()
+        if (solicitud !== solicitudActual.current || token !== getToken()) return
+        descartarBorradorDeOtraCuenta(usuario.id)
+        setUser(usuario)
+        setErrorDeSesion(null)
+      } catch (err) {
+        if (solicitud !== solicitudActual.current || token !== getToken()) return
+        const tokenRechazado =
+          err instanceof ApiError && (err.status === 401 || err.status === 403)
+        if (tokenRechazado) {
+          cerrarSesion()
+        } else {
+          // Se conserva el token a propósito: la sesión probablemente sigue
+          // siendo válida, lo que falló es la conexión.
+          setUser(null)
+          setErrorDeSesion("No se pudo verificar tu sesión. Revisá tu conexión.")
+        }
+        throw err
+      } finally {
+        if (solicitud === solicitudActual.current) setIsLoading(false)
+      }
+    },
+    [cerrarSesion]
+  )
 
   useEffect(() => {
     // El error ya quedó reflejado en el estado; acá se traga para no
@@ -254,7 +261,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       loginConGoogle,
       logout,
-      refetchUser: loadUser,
+      refetchUser: () => loadUser(true),
     }),
     [
       user,

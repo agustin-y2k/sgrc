@@ -96,7 +96,7 @@ func TestLasForaneasQueSeBorranTienenIndice(t *testing.T) {
 	}
 }
 
-// Los índices de la 012 tienen que servirle al chequeo de integridad
+// Los índices parciales de la 012 y la 040 deben servir al chequeo de integridad
 // referencial, que es lo único para lo que existen. Son PARCIALES
 // (`WHERE col IS NOT NULL`), y que un índice parcial sirva depende de que el
 // planificador deduzca que `col = $1` implica `col IS NOT NULL`.
@@ -124,6 +124,7 @@ func TestElChequeoDeForaneaUsaElIndiceParcial(t *testing.T) {
 		{"prestamo", "entregado_por", "idx_prestamo_entregado_por"},
 		{"incidencia", "reportado_por", "idx_incidencia_reportado_por"},
 		{"usuario", "aprobado_por", "idx_usuario_aprobado_por"},
+		{"sesion", "mfa_credencial_id", "idx_sesion_mfa_credencial"},
 	}
 
 	for _, c := range casos {

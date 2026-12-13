@@ -5,6 +5,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 )
 
@@ -37,6 +38,7 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	// Sin rate limit: es una lectura de configuración estática que la pantalla
 	// de login hace una vez al abrirse, antes de que haya nadie autenticado.
 	auth.Get("/config", h.Config)
+	h.registrarRutasMFA(auth, aut)
 
 	// Requieren estar autenticado, cualquier rol.
 	conPasswordVencida := aut.RequeridaPermitiendoPasswordVencida()
@@ -57,15 +59,16 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	auth.Get("/usuarios/:id/foto", autenticado, h.VerFoto)
 
 	// Solo ADMIN
-	soloAdmin := middleware.RequireRol("ADMIN")
-	auth.Get("/usuarios", autenticado, soloAdmin, h.ListarUsuarios)
-	auth.Get("/usuarios/:id", autenticado, soloAdmin, h.ObtenerUsuario)
-	auth.Patch("/usuarios/:id/estado", autenticado, soloAdmin, h.CambiarEstado)
-	auth.Post("/usuarios/:id/reset-password", autenticado, soloAdmin, h.ResetearPassword)
-	auth.Post("/usuarios/:id/promover-a-admin", autenticado, soloAdmin, h.PromoverAAdmin)
-	auth.Post("/usuarios/:id/degradar-a-docente", autenticado, soloAdmin, h.DegradarADocente)
-	auth.Delete("/usuarios/:id", autenticado, soloAdmin, h.EliminarDefinitivamente)
-	auth.Post("/admins", autenticado, soloAdmin, h.CrearAdmin)
+	auth.Get("/usuarios/destinatarios-de-prestamo", autenticado, middleware.RequirePermiso(autorizacion.EquiposEntregar), h.DestinatariosDePrestamo)
+	auth.Get("/usuarios", autenticado, middleware.RequirePermiso(autorizacion.UsuariosLeer), h.ListarUsuarios)
+	auth.Get("/usuarios/:id", autenticado, middleware.RequirePermiso(autorizacion.UsuariosLeer), h.ObtenerUsuario)
+	auth.Patch("/usuarios/:id/rol", autenticado, middleware.RequirePermiso(autorizacion.RolesAsignar), middleware.RequireMFAReciente(), h.AsignarPerfil)
+	auth.Patch("/usuarios/:id/estado", autenticado, middleware.RequireAlgunoDePermisos(autorizacion.UsuariosAprobar, autorizacion.UsuariosDeshabilitar), h.CambiarEstado)
+	auth.Post("/usuarios/:id/reset-password", autenticado, middleware.RequirePermiso(autorizacion.UsuariosResetearPassword), middleware.RequireMFAReciente(), h.ResetearPassword)
+	auth.Post("/usuarios/:id/promover-a-admin", autenticado, middleware.RequirePermiso(autorizacion.RolesAsignar), middleware.RequireMFAReciente(), h.PromoverAAdmin)
+	auth.Post("/usuarios/:id/degradar-a-docente", autenticado, middleware.RequirePermiso(autorizacion.RolesAsignar), middleware.RequireMFAReciente(), h.DegradarADocente)
+	auth.Delete("/usuarios/:id", autenticado, middleware.RequirePermiso(autorizacion.UsuariosEliminar), middleware.RequireMFAReciente(), h.EliminarDefinitivamente)
+	auth.Post("/admins", autenticado, middleware.RequirePermiso(autorizacion.RolesAsignar), middleware.RequireMFAReciente(), h.CrearAdmin)
 
 	// ── Lo propio ───────────────────────────────────────────────────────
 	//

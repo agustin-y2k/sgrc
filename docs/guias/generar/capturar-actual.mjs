@@ -4,13 +4,14 @@ import { fileURLToPath } from "node:url"
 import { readFile, writeFile } from "node:fs/promises"
 import { prepararDatos } from "./datos-actuales.mjs"
 import { medirControles } from "./medir-controles.mjs"
+import { completarMFAAislada } from "../../../frontend/e2e/mfa-aislada.mjs"
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const { chromium, expect } = createRequire(join(raiz, "frontend/package.json"))(
   "@playwright/test"
 )
 const base = process.env.GUIA_BASE_URL
-if (!base || new URL(base).hostname !== "127.0.0.1")
+if (!base || new URL(base).hostname !== "localhost")
   throw new Error("Se requiere el origen efímero de generar-guias.mjs")
 const imagenes = process.env.GUIA_IMAGENES
 const informe = []
@@ -30,6 +31,7 @@ async function api(method, path, body, token = "") {
 }
 const navegador = await chromium.launch({ args: ["--lang=es-AR"] })
 const opciones = {
+  baseURL: base,
   viewport: { width: 1280, height: 1000 },
   deviceScaleFactor: 2,
   locale: "es-AR",
@@ -71,6 +73,7 @@ async function entrar(p, rol) {
     throw new Error(`Ingreso ${rol}: HTTP ${r.status()}`)
   }
   await expect(p).not.toHaveURL(/\/login$/)
+  await completarMFAAislada(p)
   await p.waitForLoadState("networkidle")
 }
 async function ir(p, ruta) {
@@ -174,17 +177,13 @@ async function ficha(p, rol = "admin") {
   return area
 }
 try {
-  const adminToken = (
-    await api("POST", "/api/auth/login", {
-      email: process.env.GUIA_ADMIN_EMAIL,
-      password: process.env.GUIA_ADMIN_PASSWORD,
-    })
-  ).token
+  const admin = await contexto()
+  await entrar(admin, "ADMIN")
+  const adminToken = (await admin.context().cookies()).find((c) => c.name.includes("sgrc_session"))?.value
+  if (!adminToken) throw new Error("La cuenta ficticia no completó la sesión con MFA")
   for (const ruta of ["/api/ciclos", "/api/equipos", "/api/prestamos"])
     if ((await api("GET", ruta, undefined, adminToken)).data.length)
       throw new Error("La base de las guías debe estar vacía")
-  const admin = await contexto()
-  await entrar(admin, "ADMIN")
   await expect(admin).toHaveURL(/primera-jornada/)
   await foto("admin-12c-primera-jornada", admin, admin.locator("body"))
   datos = await prepararDatos(api, adminToken)

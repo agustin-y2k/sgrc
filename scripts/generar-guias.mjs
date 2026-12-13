@@ -2,7 +2,7 @@
 import { configurarBaseAislada } from "./base-aislada.mjs"
 import { spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -74,8 +74,12 @@ let capturas
 try {
   if (!soloPDF) {
     const puerto = await puertoLibre()
-    const origen = `http://127.0.0.1:${puerto}`
+    const origen = `http://localhost:${puerto}`
     env.GUIA_BASE_URL = origen
+    env.E2E_BASE_URL = origen
+    env.E2E_MFA_AISLADA = "1"
+    env.E2E_MFA_CARPETA = join(salida, "mfa")
+    await mkdir(env.E2E_MFA_CARPETA, { mode: 0o700 })
     const backend = `${proyecto}-backend:local`,
       frontend = `${proyecto}-frontend:local`
     const datos = {
@@ -251,6 +255,7 @@ const baseAislada = configurarBaseAislada(datos, backend)
       await compose("down", "--remove-orphans")
     } finally {
       interrumpido = previa
+      if (env.E2E_MFA_CARPETA) await rm(env.E2E_MFA_CARPETA, { recursive: true, force: true })
     }
   }
 }

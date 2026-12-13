@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
+import { tienePermiso } from "@/features/auth/permisos"
 import { useAuth } from "@/features/auth/AuthContext"
 import * as disponibilidadApi from "@/features/disponibilidad/api"
 import { DIAS_SEMANA, etiquetaDia, ordenarPorDia } from "@/features/disponibilidad/types"
@@ -494,7 +495,7 @@ export function DisponibilidadPage() {
       {/* RF-07.6: importa decirlo. Alguien podría suponer que si ningún
           Admin figura disponible no se puede reservar, y no es así. */}
       <EncabezadoDePagina
-        titulo="Disponibilidad de Admins"
+        titulo="Horario de atención"
         descripcion="Es informativo: sirve para saber a quién buscar en el laboratorio. No cambia en nada lo que podés hacer en el sistema."
       />
 
@@ -509,14 +510,16 @@ export function DisponibilidadPage() {
       {isLoading && <p className="text-muted-foreground">Cargando…</p>}
 
       {!isLoading && !error && admins.length === 0 && (
-        <p className="text-muted-foreground">No hay ningún Admin aprobado.</p>
+        <p className="text-muted-foreground">
+          Todavía no hay responsables de atención habilitados.
+        </p>
       )}
 
       <div className="grid gap-3">
         {!error && admins.map((a) => <TarjetaDeAdmin key={a.usuarioId} admin={a} />)}
       </div>
 
-      {user?.rol === "ADMIN" && (
+      {tienePermiso(user, "guardia.propia.gestionar") && (
         <>
           <MiHorario />
           <MisExcepciones />

@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router"
 
 import { AppLayout } from "@/components/layout/AppLayout"
 import { useAuth } from "@/features/auth/AuthContext"
+import type { Rol } from "@/features/auth/types"
+import type { Permiso } from "@/features/auth/permisos"
 import * as notificacionesApi from "@/features/notificaciones/api"
 import type { Notificacion } from "@/features/notificaciones/types"
 import { paginada } from "@/test/respuestas"
@@ -32,7 +34,11 @@ function notificacion(id: string): Notificacion {
   }
 }
 
-function renderLayout(rol: "ADMIN" | "DOCENTE" = "DOCENTE", debeCambiarPassword = false) {
+function renderLayout(
+  rol: Rol = "DOCENTE",
+  debeCambiarPassword = false,
+  permisos?: Permiso[]
+) {
   vi.mocked(useAuth).mockReturnValue({
     user: {
       id: "u1",
@@ -40,6 +46,7 @@ function renderLayout(rol: "ADMIN" | "DOCENTE" = "DOCENTE", debeCambiarPassword 
       apellido: "Lovelace",
       email: "ada@escuela.test",
       rol,
+      permisos,
       estado: "APROBADA",
       fechaRegistro: "2026-01-01T00:00:00Z",
       fechaAprobacion: null,
@@ -65,6 +72,32 @@ function renderLayout(rol: "ADMIN" | "DOCENTE" = "DOCENTE", debeCambiarPassword 
 }
 
 describe("AppLayout", () => {
+  it.each([
+    [
+      "OPERADOR",
+      ["equipos.entregar", "prestamos.leer", "guardia.propia.gestionar"],
+      "Entregas",
+      "Auditoría",
+    ],
+    ["AUDITOR", ["reportes.leer", "auditoria.leer"], "Auditoría", "Entregas"],
+  ] as const)(
+    "%s sólo ofrece sus tareas autorizadas",
+    async (rol, permisos, visible, oculta) => {
+      renderLayout(rol, false, [...permisos])
+      await userEvent
+        .setup()
+        .click(screen.getByRole("button", { name: "Administración" }))
+      expect(screen.getByRole("link", { name: visible })).toBeVisible()
+      expect(screen.queryByRole("link", { name: oculta })).not.toBeInTheDocument()
+      for (const nombre of [
+        "Usuarios",
+        "Configuración",
+        "Inventario y soporte",
+        "Licencias",
+      ])
+        expect(screen.queryByRole("link", { name: nombre })).not.toBeInTheDocument()
+    }
+  )
   it("Escape devuelve el foco al disparador si estaba dentro de Administración", async () => {
     const user = userEvent.setup()
     renderLayout("ADMIN")
@@ -181,7 +214,7 @@ describe("AppLayout", () => {
     renderLayout("DOCENTE")
 
     expect(
-      await screen.findByRole("link", { name: "Horario Admins" })
+      await screen.findByRole("link", { name: "Horario de atención" })
     ).toBeInTheDocument()
   })
 

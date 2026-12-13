@@ -6,6 +6,7 @@ import { useAuth } from "@/features/auth/AuthContext"
 import { pedidoDescartado } from "@/features/admin/pedidoDeJornada"
 import * as disponibilidadApi from "@/features/disponibilidad/api"
 import { JORNADA_KEY } from "@/features/disponibilidad/api"
+import { RUTA_VERIFICAR_IDENTIDAD } from "@/features/auth/VerificarIdentidadPage"
 
 export const RUTA_PRIMERA_JORNADA = "/primera-jornada"
 
@@ -21,7 +22,9 @@ export function ProtectedRoute() {
   // Un DOCENTE nunca queda atrapado acá: no tiene permiso para declararla, así
   // que bloquearlo dejaría a la escuela entera afuera esperando que entre un
   // Admin.
-  const esAdminEnCondiciones = user?.rol === "ADMIN" && !user.debeCambiarPassword
+  const requiereMFA = user?.mfa?.requerida && !user.mfa.verificada
+  const esAdminEnCondiciones =
+    user?.rol === "ADMIN" && !user.debeCambiarPassword && !requiereMFA
   const { data: jornada } = useQuery({
     queryKey: JORNADA_KEY,
     queryFn: disponibilidadApi.jornadaDeLaInstitucion,
@@ -56,6 +59,19 @@ export function ProtectedRoute() {
   // temporal, salvo la propia pantalla de cambio.
   if (user.debeCambiarPassword && location.pathname !== "/cambiar-password") {
     return <Navigate to="/cambiar-password" replace />
+  }
+
+  if (
+    !user.debeCambiarPassword &&
+    requiereMFA &&
+    location.pathname !== RUTA_VERIFICAR_IDENTIDAD
+  ) {
+    return (
+      <Navigate
+        to={`${RUTA_VERIFICAR_IDENTIDAD}?volver=${encodeURIComponent(location.pathname + location.search)}`}
+        replace
+      />
+    )
   }
 
   // El Admin declara la jornada de la escuela antes de hacer nada más, y se

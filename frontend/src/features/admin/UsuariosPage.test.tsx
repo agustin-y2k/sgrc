@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event"
 
 import * as academicoApi from "@/features/academico/api"
 import { useAuth } from "@/features/auth/AuthContext"
-import type { Estado, Usuario } from "@/features/auth/types"
+import type { Estado, Rol, Usuario } from "@/features/auth/types"
 import { UsuariosPage } from "@/features/admin/UsuariosPage"
 import * as adminApi from "@/features/admin/api"
 import { ApiError } from "@/lib/api-client"
@@ -74,6 +74,7 @@ describe("UsuariosPage", () => {
       notificaciones: 0,
       pedidosDeMateria: 0,
     })
+    vi.mocked(adminApi.asignarPerfil).mockResolvedValue(undefined)
     vi.mocked(adminApi.promoverAAdmin).mockResolvedValue(undefined)
     vi.mocked(adminApi.degradarADocente).mockResolvedValue(undefined)
     vi.mocked(academicoApi.listarCiclos).mockResolvedValue({
@@ -214,7 +215,7 @@ describe("UsuariosPage", () => {
     conUsuarios(usuario({ estado: "APROBADA", rol: "ADMIN" }))
     renderPagina()
 
-    await screen.findByText(/Ada Lovelace/)
+    await screen.findByText(/^Ada Lovelace$/)
     expect(screen.queryByText(/Sin materias asignadas/)).not.toBeInTheDocument()
   })
 
@@ -222,7 +223,7 @@ describe("UsuariosPage", () => {
     conUsuarios(usuario({ estado: "APROBADA" }))
     renderPagina()
 
-    expect(await screen.findByText(/Ada Lovelace/)).toBeInTheDocument()
+    expect(await screen.findByText(/^Ada Lovelace$/)).toBeInTheDocument()
     expect(screen.getByText("Aprobada")).toBeInTheDocument()
   })
 
@@ -248,7 +249,7 @@ describe("UsuariosPage", () => {
     async (estado) => {
       conUsuarios(usuario({ estado }))
       renderPagina()
-      await screen.findByText(/Ada Lovelace/)
+      await screen.findByText(/^Ada Lovelace$/)
 
       expect(
         screen.queryByRole("button", { name: "Eliminar definitivamente" })
@@ -473,7 +474,7 @@ describe("UsuariosPage", () => {
     conUsuarios(usuario({ estado: "APROBADA" }))
     const user = userEvent.setup()
     renderPagina()
-    await screen.findByText(/Ada Lovelace/)
+    await screen.findByText(/^Ada Lovelace$/)
 
     await user.selectOptions(screen.getByLabelText("Estado"), "BAJA")
 
@@ -482,145 +483,80 @@ describe("UsuariosPage", () => {
     expect(adminApi.listarUsuarios).toHaveBeenLastCalledWith({ estado: "BAJA", page: 1 })
   })
 
-  // ── Promover a admin ──────────────────────────────────────────────────
+  // Los cuatro perfiles usan el mismo flujo de confirmación.
+  async function elegirPerfil(user: ReturnType<typeof userEvent.setup>, rol: Rol) {
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: /^Perfil de/ }),
+      rol
+    )
+    await user.click(screen.getByRole("button", { name: "Cambiar perfil" }))
+  }
 
-  // Dar permisos de Admin cambia quién puede tocar el inventario, el ciclo
-  // lectivo y las cuentas de los demás, así que pide confirmación igual que
-  // una baja aunque no destruya nada.
-  it("promover pide confirmación y explica qué permisos da", async () => {
+  it.each<Rol>(["ADMIN", "OPERADOR", "AUDITOR"])(
+    "confirma antes de asignar el perfil %s",
+    async (rol) => {
+      conUsuarios(usuario({ estado: "APROBADA" }))
+      const user = userEvent.setup()
+      renderPagina()
+      await elegirPerfil(user, rol)
+      expect(adminApi.asignarPerfil).not.toHaveBeenCalled()
+      expect(screen.getByText(/cierra las sesiones de esta persona/)).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Confirmar perfil" }))
+      expect(adminApi.asignarPerfil).toHaveBeenCalledWith("u1", rol)
+    }
+  )
+
+  it("se puede cancelar sin cambiar el perfil", async () => {
     conUsuarios(usuario({ estado: "APROBADA" }))
     const user = userEvent.setup()
     renderPagina()
-
-    await user.click(await screen.findByRole("button", { name: "Promover a admin" }))
-
-    expect(adminApi.promoverAAdmin).not.toHaveBeenCalled()
-    expect(screen.getByText(/aprobar cuentas/)).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Confirmar" }))
-    expect(adminApi.promoverAAdmin).toHaveBeenCalledWith("u1")
+    await elegirPerfil(user, "OPERADOR")
+    await user.click(screen.getByRole("button", { name: "Cancelar" }))
+    expect(adminApi.asignarPerfil).not.toHaveBeenCalled()
   })
 
-  it("se puede volver atrás sin promover", async () => {
-    conUsuarios(usuario({ estado: "APROBADA" }))
-    const user = userEvent.setup()
-    renderPagina()
-
-    await user.click(await screen.findByRole("button", { name: "Promover a admin" }))
-    await user.click(screen.getByRole("button", { name: "Volver" }))
-
-    expect(adminApi.promoverAAdmin).not.toHaveBeenCalled()
-  })
-
-  // ── Quitar permisos de admin ──────────────────────────────────────────
-
-  it("quitar permisos pide confirmación y aclara que la cuenta sigue abierta", async () => {
+  it("permite pasar de ADMIN a DOCENTE con confirmación", async () => {
     conUsuarios(usuario({ estado: "APROBADA", rol: "ADMIN" }))
     const user = userEvent.setup()
     renderPagina()
-
-    await user.click(
-      await screen.findByRole("button", { name: "Quitar permisos de admin" })
-    )
-
-    expect(adminApi.degradarADocente).not.toHaveBeenCalled()
-    expect(screen.getByText(/La cuenta sigue abierta/)).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Confirmar" }))
-    expect(adminApi.degradarADocente).toHaveBeenCalledWith("u1")
+    await elegirPerfil(user, "DOCENTE")
+    await user.click(screen.getByRole("button", { name: "Confirmar perfil" }))
+    expect(adminApi.asignarPerfil).toHaveBeenCalledWith("u1", "DOCENTE")
   })
 
-  it("se puede volver atrás sin quitar los permisos", async () => {
-    conUsuarios(usuario({ estado: "APROBADA", rol: "ADMIN" }))
-    const user = userEvent.setup()
-    renderPagina()
-
-    await user.click(
-      await screen.findByRole("button", { name: "Quitar permisos de admin" })
-    )
-    await user.click(screen.getByRole("button", { name: "Volver" }))
-
-    expect(adminApi.degradarADocente).not.toHaveBeenCalled()
-  })
-
-  // Quien se quitara los permisos perdería en el acto esta misma pantalla y
-  // dependería de otro Admin para volver atrás.
-  it("no ofrece quitarse los permisos a uno mismo", async () => {
+  it("no permite cambiar el perfil propio", async () => {
     conUsuarios(usuario({ id: "admin1", estado: "APROBADA", rol: "ADMIN" }))
     renderPagina()
     await screen.findByText(/\(vos\)/)
-
-    expect(
-      screen.queryByRole("button", { name: "Quitar permisos de admin" })
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: /^Perfil de/ })).not.toBeInTheDocument()
   })
 
-  // Sobre un docente no hay permisos que quitar.
-  it("no ofrece quitar permisos a un docente", async () => {
+  it("no envía cambios si se conserva el mismo perfil", async () => {
     conUsuarios(usuario({ estado: "APROBADA" }))
     renderPagina()
-    await screen.findByText(/Ada Lovelace/)
-
-    expect(
-      screen.queryByRole("button", { name: "Quitar permisos de admin" })
-    ).not.toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Cambiar perfil" })).toBeDisabled()
+    expect(adminApi.asignarPerfil).not.toHaveBeenCalled()
   })
 
-  // RF-01.8 lo decide el backend, que es el único que puede contar cuántos
-  // Admins activos quedan: la pantalla muestra el motivo que llega.
-  it("muestra el motivo cuando el backend rechaza dejar al sistema sin Admins", async () => {
+  it("muestra el rechazo del backend al cambio de perfil", async () => {
     conUsuarios(usuario({ estado: "APROBADA", rol: "ADMIN" }))
-    vi.mocked(adminApi.degradarADocente).mockRejectedValue(
+    vi.mocked(adminApi.asignarPerfil).mockRejectedValue(
       new ApiError(409, "no se puede dejar al sistema sin ningún admin activo")
     )
     const user = userEvent.setup()
     renderPagina()
-
-    await user.click(
-      await screen.findByRole("button", { name: "Quitar permisos de admin" })
-    )
-    await user.click(screen.getByRole("button", { name: "Confirmar" }))
-
+    await elegirPerfil(user, "AUDITOR")
+    await user.click(screen.getByRole("button", { name: "Confirmar perfil" }))
     expect(
       await screen.findByText("no se puede dejar al sistema sin ningún admin activo")
     ).toBeInTheDocument()
   })
 
-  // El backend rechaza promover a quien ya es Admin: ofrecer un botón que
-  // siempre falla es peor que no ofrecerlo.
-  it("no ofrece promover a una cuenta que ya es ADMIN", async () => {
-    conUsuarios(usuario({ estado: "APROBADA", rol: "ADMIN" }))
-    renderPagina()
-    await screen.findByText(/Ada Lovelace/)
-
-    expect(
-      screen.queryByRole("button", { name: "Promover a admin" })
-    ).not.toBeInTheDocument()
-  })
-
-  // Promover una cuenta PENDIENTE sería aprobarla por la puerta de atrás.
-  it("no ofrece promover a una cuenta que no está aprobada", async () => {
+  it("no asigna perfiles a una cuenta pendiente", async () => {
     conUsuarios(usuario({ estado: "PENDIENTE" }))
     renderPagina()
-    await screen.findByText(/Ada Lovelace/)
-
-    expect(
-      screen.queryByRole("button", { name: "Promover a admin" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("muestra el mensaje del backend si la promoción falla", async () => {
-    conUsuarios(usuario({ estado: "APROBADA" }))
-    vi.mocked(adminApi.promoverAAdmin).mockRejectedValue(
-      new ApiError(409, "no se puede promover esta cuenta a ADMIN: ya tiene rol ADMIN")
-    )
-    const user = userEvent.setup()
-    renderPagina()
-
-    await user.click(await screen.findByRole("button", { name: "Promover a admin" }))
-    await user.click(screen.getByRole("button", { name: "Confirmar" }))
-
-    expect(await screen.findByText(/ya tiene rol ADMIN/)).toBeInTheDocument()
+    await screen.findByText(/^Ada Lovelace$/)
+    expect(screen.queryByRole("combobox", { name: /^Perfil de/ })).not.toBeInTheDocument()
   })
 
   /**

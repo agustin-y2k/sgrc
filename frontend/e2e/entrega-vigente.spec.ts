@@ -1,3 +1,4 @@
+import { tokenAdminAislado } from "./mfa-aislada.mjs"
 import { expect, test, type APIRequestContext } from "@playwright/test"
 import { login } from "./helpers"
 
@@ -31,9 +32,7 @@ test.describe("vigencia de entregas con base aislada", () => {
   }
   test.beforeAll(async ({ request, baseURL }) => {
     expect(["localhost", "127.0.0.1"]).toContain(new URL(baseURL!).hostname)
-    const r = await request.post("/api/auth/login", { data: { email, password } })
-    expect(r.ok()).toBe(true)
-    token = (await r.json()).token
+    token = tokenAdminAislado()
     const materia = (await api(request, "GET", "/api/mis-materias")).data.find(
       (m: { materiaNombre: string }) => m.materiaNombre === "Programación"
     )

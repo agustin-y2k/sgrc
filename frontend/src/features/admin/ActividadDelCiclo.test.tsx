@@ -21,6 +21,7 @@ function montar(archivado = false) {
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <ActividadDelCiclo
+        puedeExportar
         cicloId="ciclo"
         desde="2026-05-01"
         hasta="2026-05-04"

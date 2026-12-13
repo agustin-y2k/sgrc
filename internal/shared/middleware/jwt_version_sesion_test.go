@@ -91,8 +91,8 @@ func TestRequerida_ElMensajeExplicaPorQueSeCayoLaSesion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no se pudo leer la respuesta: %v", err)
 	}
-	if !strings.Contains(string(cuerpo), "contraseña") {
-		t.Errorf("el mensaje tendría que explicar que la contraseña cambió, dice: %q", cuerpo)
+	if !strings.Contains(string(cuerpo), "acceso") {
+		t.Errorf("el mensaje tendría que explicar que cambiaron los datos de acceso, dice: %q", cuerpo)
 	}
 }
 

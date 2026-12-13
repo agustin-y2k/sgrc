@@ -176,7 +176,7 @@ func (r *fakeRepo) CambiarEstado(ctx context.Context, anterior *domain.Usuario, 
 func (r *fakeRepo) CambiarRol(ctx context.Context, anterior *domain.Usuario, nuevo domain.Rol) (*domain.Usuario, error) {
 	return r.actualizarUsuario(anterior.ID, func(u *domain.Usuario) bool {
 		return u.Estado == anterior.Estado && u.Rol == anterior.Rol
-	}, func(u *domain.Usuario) { u.Rol = nuevo })
+	}, func(u *domain.Usuario) { u.Rol = nuevo; u.VersionSesion++ })
 }
 func (r *fakeRepo) VincularGoogle(ctx context.Context, anterior *domain.Usuario, sub string) (*domain.Usuario, error) {
 	return r.actualizarUsuario(anterior.ID, func(u *domain.Usuario) bool {

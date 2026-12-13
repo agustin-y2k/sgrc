@@ -3,6 +3,7 @@ package http
 import (
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 )
 
@@ -14,8 +15,7 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	auditoria := app.Group("/api/auditoria")
 
 	autenticado := aut.Requerida()
-	soloAdmin := middleware.RequireRol("ADMIN")
 
-	auditoria.Get("/", autenticado, soloAdmin, h.Listar)
-	auditoria.Get("/opciones", autenticado, soloAdmin, h.Opciones)
+	auditoria.Get("/", autenticado, middleware.RequirePermiso(autorizacion.AuditoriaLeer), h.Listar)
+	auditoria.Get("/opciones", autenticado, middleware.RequirePermiso(autorizacion.AuditoriaLeer), h.Opciones)
 }

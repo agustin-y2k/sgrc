@@ -2,6 +2,7 @@ package http
 
 import (
 	"fmt"
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"log"
 	"strings"
 
@@ -283,7 +284,7 @@ func (h *Handler) ObtenerReservaGrupo(c *fiber.Ctx) error {
 		return err
 	}
 
-	grupo, err := h.svc.ObtenerReservaGrupo(c.UserContext(), id, claims.UserID, claims.Rol == "ADMIN")
+	grupo, err := h.svc.ObtenerReservaGrupo(c.UserContext(), id, claims.UserID, autorizacion.Permite(claims.Rol, autorizacion.ReservasTodasLeer))
 	if err != nil {
 		return mapearError(err)
 	}
@@ -324,7 +325,7 @@ func (h *Handler) ListarReservas(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, "porClases debe ser true o false")
 	}
 
-	if claims.Rol == "ADMIN" {
+	if autorizacion.Permite(claims.Rol, autorizacion.ReservasTodasLeer) {
 		if v := c.Query("creadoPor"); v != "" {
 			filtro.CreadoPor = &v
 		}
@@ -363,7 +364,7 @@ func (h *Handler) ListarReservas(c *fiber.Ctx) error {
 	}
 	filtro.Pagina = pagina
 
-	reservas, total, err := h.svc.ListarReservas(c.UserContext(), filtro, claims.UserID, claims.Rol == "ADMIN")
+	reservas, total, err := h.svc.ListarReservas(c.UserContext(), filtro, claims.UserID, autorizacion.Permite(claims.Rol, autorizacion.ReservasTodasLeer))
 	if err != nil {
 		return mapearError(err)
 	}
@@ -534,7 +535,7 @@ func (h *Handler) ObtenerReserva(c *fiber.Ctx) error {
 		return err
 	}
 
-	r, err := h.svc.ObtenerReserva(c.UserContext(), c.Params("id"), claims.UserID, claims.Rol == "ADMIN")
+	r, err := h.svc.ObtenerReserva(c.UserContext(), c.Params("id"), claims.UserID, autorizacion.Permite(claims.Rol, autorizacion.ReservasTodasLeer))
 	if err != nil {
 		return mapearError(err)
 	}

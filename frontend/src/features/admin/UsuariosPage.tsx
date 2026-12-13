@@ -15,6 +15,8 @@ import { useAsignacionesDelCicloActivo } from "@/features/academico/useAsignacio
 import { useAuth } from "@/features/auth/AuthContext"
 import { LoQueDeclaro } from "@/features/auth/LoQueDeclaro"
 import type { Estado, Usuario } from "@/features/auth/types"
+import { SelectorPerfil } from "@/features/admin/SelectorPerfil"
+import { tienePermiso } from "@/features/auth/permisos"
 import { AltaDeAdmin } from "@/features/admin/AltaDeAdmin"
 import * as adminApi from "@/features/admin/api"
 import { getErrorMessage } from "@/lib/api-client"
@@ -38,7 +40,7 @@ function EstadoDeCuenta({ estado }: { estado: Estado }) {
 // administrar el inventario, el ciclo lectivo y las cuentas de los demás.
 type Confirmacion = {
   usuario: Usuario
-  accion: "BAJA" | "ELIMINAR" | "PROMOVER" | "DEGRADAR" | "RECHAZAR" | "RESTABLECER"
+  accion: "BAJA" | "ELIMINAR" | "RECHAZAR" | "RESTABLECER"
 }
 
 const TEXTO_CONFIRMACION: Record<Confirmacion["accion"], (u: Usuario) => string> = {
@@ -52,10 +54,6 @@ const TEXTO_CONFIRMACION: Record<Confirmacion["accion"], (u: Usuario) => string>
       : `Dar de baja a ${u.nombre} ${u.apellido} es permanente: no se puede reactivar la cuenta. Si sus materias quedan sin ningún otro docente, sus reservas futuras se cancelan.`,
   ELIMINAR: (u) =>
     `Eliminar la cuenta de ${u.nombre} ${u.apellido} la borra definitivamente y libera el email ${u.email} para un registro nuevo. Sus reservas e incidencias se conservan, pero pierden la referencia a la persona. Lo que sí se borra: su hilo de soporte con las respuestas que se le dieron, sus avisos, sus pedidos de materia y —si es Admin— su horario de guardia.`,
-  PROMOVER: (u) =>
-    `${u.nombre} ${u.apellido} va a pasar a tener permisos de Admin: aprobar cuentas, editar el inventario y el ciclo lectivo, y dar de baja a otros usuarios. Conserva sus materias y sus reservas, y el cambio le aplica de inmediato, sin que tenga que volver a entrar.`,
-  DEGRADAR: (u) =>
-    `${u.nombre} ${u.apellido} deja de tener permisos de Admin y queda como docente. La cuenta sigue abierta: conserva sus materias, sus reservas y su forma de ingreso — lo único que pierde son las pantallas de administración, y deja de figurar en la lista de Admins con su horario de atención. Cualquier Admin puede volver a promoverlo.`,
 }
 
 // El plural del cartel de arrastre. Los mensajes del hilo no se cuentan
@@ -98,9 +96,6 @@ const arrastreTieneAlgo = (d: adminApi.ArrastreDeEliminacion) =>
   d.bloquesDeGuardia > 0 ||
   d.pedidosDeMateria > 0 ||
   d.notificaciones > 0
-
-const esCambioDeRol = (accion: Confirmacion["accion"]) =>
-  accion === "PROMOVER" || accion === "DEGRADAR"
 
 /**
  * Qué dicta una persona, con el curso al lado: "Matemática · 1°4° (titular)".
@@ -156,6 +151,7 @@ export function UsuariosPage() {
   // Qué dicta cada quien, del ciclo activo: una consulta para toda la página,
   // no una por usuario.
   const asignaciones = useAsignacionesDelCicloActivo()
+  const [perfilEnCambio, setPerfilEnCambio] = useState<string | null>(null)
   const [confirmando, setConfirmando] = useState<Confirmacion | null>(null)
   // La confirmación se consume antes de enviar. Una respuesta rápida puede
   // llegar antes de que React retire el botón de un doble clic.
@@ -214,22 +210,6 @@ export function UsuariosPage() {
     },
   })
 
-  const promover = useMutation({
-    mutationFn: (id: string) => adminApi.promoverAAdmin(id),
-    onSuccess: async () => {
-      setConfirmando(null)
-      await invalidar()
-    },
-  })
-
-  const degradar = useMutation({
-    mutationFn: (id: string) => adminApi.degradarADocente(id),
-    onSuccess: async () => {
-      setConfirmando(null)
-      await invalidar()
-    },
-  })
-
   const resetear = useMutation({
     mutationFn: (u: Usuario) => adminApi.resetearPassword(u.id),
     onError: () => setConfirmando(null),
@@ -248,13 +228,7 @@ export function UsuariosPage() {
   })
 
   const usuarios = data?.data ?? []
-  const errorActivo =
-    error ??
-    cambiarEstado.error ??
-    eliminar.error ??
-    resetear.error ??
-    promover.error ??
-    degradar.error
+  const errorActivo = error ?? cambiarEstado.error ?? eliminar.error ?? resetear.error
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -352,8 +326,7 @@ export function UsuariosPage() {
               resetear.isPending ||
               (cambiarEstado.isPending && cambiarEstado.variables?.id === u.id) ||
               (eliminar.isPending && eliminar.variables?.id === u.id) ||
-              (promover.isPending && promover.variables === u.id) ||
-              (degradar.isPending && degradar.variables === u.id)
+              perfilEnCambio !== null
 
             return (
               <Card key={u.id}>
@@ -438,38 +411,6 @@ export function UsuariosPage() {
                               Restablecer contraseña
                             </Button>
                           )}
-                          {/* Solo sobre docentes: el backend rechaza promover
-                            a alguien que ya es Admin, y ofrecer un botón que
-                            siempre falla es peor que no ofrecerlo. */}
-                          {u.rol === "DOCENTE" && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={trabajando}
-                              onClick={() =>
-                                setConfirmando({ usuario: u, accion: "PROMOVER" })
-                              }
-                            >
-                              Promover a admin
-                            </Button>
-                          )}
-                          {/* La inversa, y con la misma restricción de la
-                            baja: sobre uno mismo no se ofrece. Quien se
-                            quitara los permisos perdería en el acto esta
-                            pantalla y dependería de otro Admin para volver
-                            atrás (el backend lo rechaza igual). */}
-                          {u.rol === "ADMIN" && !esUnoMismo && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={trabajando}
-                              onClick={() =>
-                                setConfirmando({ usuario: u, accion: "DEGRADAR" })
-                              }
-                            >
-                              Quitar permisos de admin
-                            </Button>
-                          )}
                           {/* Darse de baja a uno mismo dejaría al Admin fuera
                             del sistema en el acto; el backend además lo
                             rechaza si es el último (RF-01.8). */}
@@ -517,26 +458,26 @@ export function UsuariosPage() {
                     </div>
                   )}
 
+                  {u.estado === "APROBADA" &&
+                    !esUnoMismo &&
+                    tienePermiso(user, "roles.asignar") && (
+                      <SelectorPerfil
+                        usuario={u}
+                        disabled={trabajando}
+                        onInicio={() => setPerfilEnCambio(u.id)}
+                        onFin={() => setPerfilEnCambio(null)}
+                        onGuardado={invalidar}
+                      />
+                    )}
+
                   {confirmandoEste && confirmando && (
                     <div className="grid gap-3 rounded-md border p-3">
-                      {/* Los dos cambios de rol no destruyen nada, así que no
-                        van en rojo: el rojo es para lo que borra. Pero sí
-                        piden confirmación, porque cambian quién puede tocar
-                        el sistema y quien los sufre no puede deshacerlos. */}
-                      <p
-                        className={
-                          esCambioDeRol(confirmando.accion)
-                            ? "text-sm"
-                            : "text-destructive text-sm"
-                        }
-                      >
+                      <p className="text-destructive text-sm">
                         {TEXTO_CONFIRMACION[confirmando.accion](u)}
                       </p>
                       <div className="flex gap-2">
                         <Button
-                          variant={
-                            esCambioDeRol(confirmando.accion) ? "default" : "destructive"
-                          }
+                          variant="destructive"
                           size="sm"
                           disabled={trabajando}
                           onClick={() => {
@@ -549,10 +490,6 @@ export function UsuariosPage() {
                                 estadoDelReset.current = "enviado"
                                 resetear.mutate(u)
                               }
-                            } else if (confirmando.accion === "PROMOVER") {
-                              promover.mutate(u.id)
-                            } else if (confirmando.accion === "DEGRADAR") {
-                              degradar.mutate(u.id)
                             } else {
                               eliminar.mutate(u)
                             }

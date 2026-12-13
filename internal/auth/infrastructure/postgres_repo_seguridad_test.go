@@ -125,12 +125,15 @@ func TestSeguridad_EscriturasEspecificasPreservanCamposActuales(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if rol.VersionSesion != password.VersionSesion+1 {
+		t.Fatal("el cambio de perfil no revocó la versión anterior")
+	}
 	google, err := repo.VincularGoogle(ctx, u, "sub-campos")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, actual := range []*domain.Usuario{rol, google} {
-		if actual.PasswordHash != password.PasswordHash || actual.VersionSesion != 1 || !actual.DebeCambiarPassword || actual.Nombre != perfil.Nombre {
+		if actual.PasswordHash != password.PasswordHash || actual.VersionSesion != rol.VersionSesion || !actual.DebeCambiarPassword || actual.Nombre != perfil.Nombre {
 			t.Fatalf("se sobrescribio seguridad o perfil: %+v", actual)
 		}
 	}
@@ -139,7 +142,7 @@ func TestSeguridad_EscriturasEspecificasPreservanCamposActuales(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if baja.PasswordHash != password.PasswordHash || baja.VersionSesion != 1 || baja.GoogleSub != "sub-campos" || baja.Nombre != perfil.Nombre {
+	if baja.PasswordHash != password.PasswordHash || baja.VersionSesion != rol.VersionSesion || baja.GoogleSub != "sub-campos" || baja.Nombre != perfil.Nombre {
 		t.Fatalf("baja sobrescribio campos: %+v", baja)
 	}
 	if _, err := repo.CambiarRol(ctx, rol, domain.RolDocente); !errors.Is(err, application.ErrUsuarioModificado) {
@@ -273,11 +276,7 @@ func TestSeguridad_CambioPasswordFirmaLosDatosPersistidos(t *testing.T) {
 		t.Fatal(err)
 	}
 	intercalado := &repoSeguridadIntercalado{Repo: repo, despuesDeLeer: func() {
-		perfil, err := repo.ActualizarPerfil(ctx, u, "Nombre nuevo", "Apellido nuevo")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := repo.CambiarRol(ctx, perfil, domain.RolDocente); err != nil {
+		if _, err := repo.ActualizarPerfil(ctx, u, "Nombre nuevo", "Apellido nuevo"); err != nil {
 			t.Fatal(err)
 		}
 	}}
@@ -292,7 +291,39 @@ func TestSeguridad_CambioPasswordFirmaLosDatosPersistidos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if token != "token" || !recordarme || firmado.Nombre != "Nombre nuevo" || firmado.Apellido != "Apellido nuevo" || firmado.Rol != domain.RolDocente || firmado.VersionSesion != 1 || firmado.DebeCambiarPassword {
+	if token != "token" || !recordarme || firmado.Nombre != "Nombre nuevo" || firmado.Apellido != "Apellido nuevo" || firmado.Rol != domain.RolAdmin || firmado.VersionSesion != 1 || firmado.DebeCambiarPassword {
 		t.Fatalf("se firmaron datos obsoletos: %+v recordarme=%v token=%q", firmado, recordarme, token)
+	}
+}
+
+func TestSeguridad_CambioDePerfilConcurrenteNoRenuevaPasswordNiSesion(t *testing.T) {
+	pool := levantarPostgresDeTest(t)
+	repo := NewPostgresRepo(pool)
+	ctx := context.Background()
+	u := usuarioDeTest("perfil-password@example.test", domain.RolAdmin, domain.EstadoAprobada)
+	u.PasswordHash = "hash:anterior"
+	if err := repo.Crear(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	intercalado := &repoSeguridadIntercalado{Repo: repo, despuesDeLeer: func() {
+		if _, err := repo.CambiarRol(ctx, u, domain.RolDocente); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	firmas := 0
+	svc := servicioDeSeguridad(intercalado, func(*domain.Usuario, bool) (string, error) {
+		firmas++
+		return "token", nil
+	})
+	token, err := svc.CambiarPassword(ctx, u.ID, "anterior", "password-nueva", true)
+	if !errors.Is(err, application.ErrUsuarioModificado) || token != "" || firmas != 0 {
+		t.Fatal("se renovó una sesión cuya versión se revocó durante la operación")
+	}
+	actual, err := repo.BuscarPorID(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actual.PasswordHash != u.PasswordHash || actual.Rol != domain.RolDocente || actual.VersionSesion != 1 {
+		t.Fatal("el conflicto alteró la contraseña o deshizo el cambio de perfil")
 	}
 }

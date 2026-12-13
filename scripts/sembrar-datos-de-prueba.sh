@@ -4,8 +4,9 @@
 # un ciclo lectivo, un curso, una materia, un docente aprobado y asignado
 # a esa materia, y un carro con ocho equipos.
 #
-# Para qué hace falta: `cmd/main.go` siembra el primer Admin y nada más
-# (ver `make seed-admin`). Sin ciclo no hay cursos, sin cursos no hay
+# Para qué hace falta: `make seed-admin` crea el primer Admin y nada más.
+# Con MFA, indicar SGRC_ADMIN_SESSION_FILE con una sesión API verificada.
+# Sin ciclo no hay cursos, sin cursos no hay
 # materias y sin materias nadie puede reservar, así que un despliegue
 # limpio arranca sin nada que probar. Esto también es lo que necesitan los
 # E2E de `frontend/e2e/` para no auto-skipearse.
@@ -21,7 +22,7 @@
 #
 # Es idempotente: reutiliza lo que ya exista con el mismo nombre en vez de
 # duplicarlo, así que se puede correr todas las veces que haga falta. Por
-# eso el overlay de desarrollo lo corre solo en cada `make run`.
+# eso el overlay lo intenta en cada `make run`; sin MFA verificado lo omite.
 #
 # Está en `sh` (no bash) a propósito: lo corre también un contenedor
 # mínimo con busybox, que no trae bash.
@@ -96,13 +97,37 @@ reusar_o_crear() {
 }
 
 echo "→ login del admin"
+if [ -n "${SGRC_ADMIN_SESSION_FILE:-}" ]; then
+  [ -f "$SGRC_ADMIN_SESSION_FILE" ] || { echo "Falta el archivo privado de sesión." >&2; exit 1; }
+  case "$(stat -c %a "$SGRC_ADMIN_SESSION_FILE")" in
+    600|400) ;;
+    *) echo "El archivo de sesión debe tener modo 0600 o 0400." >&2; exit 1 ;;
+  esac
+  TOKEN=$(cat "$SGRC_ADMIN_SESSION_FILE")
+else
 TOKEN=$(api POST /api/auth/login \
   "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" | campo token)
+fi
 if [ -z "$TOKEN" ]; then
   echo "No se pudo autenticar contra $API." >&2
   echo "¿Está levantado el backend? ¿Coinciden SEED_ADMIN_* del .env?" >&2
   exit 1
 fi
+PERFIL=$(api GET /api/mi-perfil)
+if [ "$(printf '%s' "$PERFIL" | campo rol)" != "ADMIN" ]; then
+  echo "La siembra requiere una sesión administrativa vigente." >&2
+  exit 1
+fi
+case "$PERFIL" in
+  *'"reciente":true'*) ;;
+  *)
+    echo "Se omite la siembra: requiere passkey reciente. Un cliente API debe completar WebAuthn y guardar la credencial rotada en un archivo 0600 indicado mediante SGRC_ADMIN_SESSION_FILE." >&2
+    if [ -z "${SGRC_ADMIN_SESSION_FILE:-}" ]; then
+      api POST /api/auth/logout '{}' >/dev/null
+      exit 0
+    fi
+    exit 1 ;;
+esac
 
 echo "→ ciclo lectivo $ANIO"
 CICLO=$(api POST /api/ciclos "{\"anio\":$ANIO}" | campo id)

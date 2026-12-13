@@ -8,6 +8,7 @@ import (
 	"github.com/agustin-y2k/sgrc/internal/auth/application"
 	"github.com/agustin-y2k/sgrc/internal/auth/domain"
 	"github.com/agustin-y2k/sgrc/internal/shared/audit"
+	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 	"github.com/agustin-y2k/sgrc/internal/shared/paginacion"
 )
@@ -16,6 +17,7 @@ import (
 // cero acceso directo a Postgres ni a argon2/JWT desde acá (eso ya está
 // resuelto en application/ e infrastructure/).
 type Handler struct {
+	mfa          application.GestorMFA
 	sesiones     application.GestorSesiones
 	cookieSesion string
 	cookieSegura bool
@@ -189,7 +191,15 @@ func (h *Handler) Me(c *fiber.Ctx) error {
 	if err != nil {
 		return mapearError(err)
 	}
-	return c.JSON(toUsuarioResponse(u))
+	respuesta := toUsuarioResponse(u)
+	if h.mfa != nil {
+		estado, err := h.mfa.Estado(c.UserContext(), application.ReferenciaSesion{UsuarioID: claims.UserID, SesionID: claims.SesionID})
+		if err != nil {
+			return mapearErrorMFA(c, err)
+		}
+		respuesta.MFA = &estado
+	}
+	return c.JSON(respuesta)
 }
 
 // PATCH /api/mi-perfil — cambiar el propio nombre y apellido.
@@ -309,12 +319,21 @@ func (h *Handler) CambiarEstado(c *fiber.Ctx) error {
 	var accion string
 	switch req.Estado {
 	case string(domain.EstadoAprobada):
+		if !autorizacion.Permite(claims.Rol, autorizacion.UsuariosAprobar) {
+			return fiber.ErrForbidden
+		}
 		err = h.svc.Aprobar(c.UserContext(), id, claims.UserID)
 		accion = audit.CuentaAprobada
 	case string(domain.EstadoRechazada):
+		if !autorizacion.Permite(claims.Rol, autorizacion.UsuariosDeshabilitar) {
+			return fiber.ErrForbidden
+		}
 		err = h.svc.Rechazar(c.UserContext(), id)
 		accion = audit.CuentaRechazada
 	case string(domain.EstadoBaja):
+		if !autorizacion.Permite(claims.Rol, autorizacion.UsuariosDeshabilitar) {
+			return fiber.ErrForbidden
+		}
 		err = h.svc.DarDeBaja(c.UserContext(), id)
 		accion = audit.CuentaBaja
 	default:
