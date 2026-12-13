@@ -41,6 +41,7 @@ import (
 	configuraciondomain "github.com/agustin-y2k/sgrc/internal/configuracion/domain"
 	configuracioninfra "github.com/agustin-y2k/sgrc/internal/configuracion/infrastructure"
 	configuracionhttp "github.com/agustin-y2k/sgrc/internal/configuracion/interfaces/http"
+	evidenciainfra "github.com/agustin-y2k/sgrc/internal/evidencia/infrastructure"
 	inventoryapp "github.com/agustin-y2k/sgrc/internal/inventory/application"
 	inventoryinfra "github.com/agustin-y2k/sgrc/internal/inventory/infrastructure"
 	inventoryhttp "github.com/agustin-y2k/sgrc/internal/inventory/interfaces/http"
@@ -59,8 +60,10 @@ import (
 	"github.com/agustin-y2k/sgrc/internal/shared/metricas"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 	"github.com/agustin-y2k/sgrc/internal/shared/monitoreo"
+	"github.com/agustin-y2k/sgrc/internal/shared/pgtransaccion"
 	"github.com/agustin-y2k/sgrc/internal/shared/secretos"
 	"github.com/agustin-y2k/sgrc/internal/shared/security"
+	"github.com/agustin-y2k/sgrc/internal/shared/trazabilidad"
 	sugerenciasapp "github.com/agustin-y2k/sgrc/internal/sugerencias/application"
 	sugerenciasinfra "github.com/agustin-y2k/sgrc/internal/sugerencias/infrastructure"
 	sugerenciashttp "github.com/agustin-y2k/sgrc/internal/sugerencias/interfaces/http"
@@ -327,6 +330,9 @@ func main() {
 	if esInvocacionDeHealthcheck(os.Args) {
 		os.Exit(ejecutarHealthcheck(puertoHTTP()))
 	}
+	if len(os.Args) == 2 && os.Args[1] == "audit-worker" {
+		os.Exit(ejecutarExportadorAuditoria())
+	}
 
 	// Operación del esquema a mano: `sgrc-app migrate status` para ver en qué
 	// versión está la base. Tampoco arranca la aplicación.
@@ -433,6 +439,17 @@ func main() {
 
 	// ── Auditoría (docs/09-seguridad-rbac.md §5) ────────────────────
 	auditor := audit.NewPostgresAuditor(pool)
+	claveCorrelacion := os.Getenv("AUDIT_CORRELATION_SECRET")
+	privacidadAuditoria, err := trazabilidad.NuevaPrivacidad([]byte(claveCorrelacion))
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, nombre := range []string{"JWT_SECRET", "OUTBOX_SECRET", "CUENTAS_SECRET"} {
+		if claveCorrelacion == os.Getenv(nombre) {
+			log.Fatal("AUDIT_CORRELATION_SECRET debe ser una clave independiente")
+		}
+	}
+	seguridadHTTP := middleware.NuevaAuditoriaSeguridad(auditor, privacidadAuditoria)
 
 	// ── availability ───────────────────────────────────────────── RF-07
 	// (disponibilidad de los Admin, informativa) más la jornada de la
@@ -533,15 +550,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	gestorSesiones.ConSeguridad(auditor)
 
 	gestorMaterias := authinfra.NewGestorMateriasDocentePostgres(pool)
 
 	// autenticacion es lo que cada RegisterRoutes usa para proteger sus rutas.
 	autenticacion := middleware.Autenticacion{
-		ExigirMFA: true,
-		Secret:    jwtSecret,
-		Vigente:   authinfra.NewVerificadorCuentaVigente(pool).Vigente,
-		Sesiones:  gestorSesiones, CookieNombre: gestorSesiones.NombreCookie,
+		OperacionAuditada: func(ctx context.Context, fn func(context.Context) error) error {
+			ctx, cancelar := context.WithTimeout(ctx, 30*time.Second)
+			defer cancelar()
+			return pgtransaccion.EjecutarUnaVez(ctx, pool, fn)
+		},
+		RegistrarOperacion: seguridadHTTP.ConfirmarOperacion,
+		ExigirMFA:          true,
+		Secret:             jwtSecret,
+		Vigente:            authinfra.NewVerificadorCuentaVigente(pool).Vigente,
+		Sesiones:           gestorSesiones, CookieNombre: gestorSesiones.NombreCookie,
 	}
 	// authCanceladorReservasAdapter envuelve reservationSvc para satisfacer
 	// auth/application.CanceladorReservasDeMateria — auth/ nunca importa
@@ -583,6 +607,7 @@ func main() {
 		verificadorGoogle,
 		correoHabilitado,
 	)
+	authSvc.ConAuditor(auditor)
 	// La dirección del remitente sale de la misma variable que usa el enviador,
 	// no de una copia: si la instalación cambia de casilla, las pantallas que la
 	// nombran cambian con ella.
@@ -751,7 +776,7 @@ func main() {
 	// —ver internal/auditoria/domain— y este de acá no sabe escribir.
 	auditoriaHandler := auditoriahttp.NewHandler(
 		auditoriaapp.NewService(auditoriainfra.NewPostgresRepo(pool, tz)),
-	)
+	).ConSalida(evidenciainfra.NuevoPostgresRepo(pool))
 
 	// ── Job de vencimiento de reservas (RF-04.9) ──────────────────── Corre
 	// como goroutine desde el arranque, sin infraestructura extra (ver
@@ -899,12 +924,16 @@ func main() {
 	// restringido al dominio del frontend (sin wildcard) y headers de seguridad
 	// en toda respuesta.
 	app.Use(middleware.SecurityHeaders())
+	app.Use(seguridadHTTP.Observar())
 	app.Use(middleware.CORS(frontendOrigin))
 	app.Use(middleware.CSRF(frontendOrigin, gestorSesiones.NombreCookie, gestorSesiones))
 
 	// Va después de los de seguridad y antes de las rutas, para medir todo
 	// lo que efectivamente se atiende (ver internal/shared/metricas).
 	app.Use(metricasDelProceso.MiddlewareHTTP())
+	if err := iniciarControlDeAuditoria(ctx, auditor, seguridadHTTP.Omitidos); err != nil {
+		log.Fatal("no se pudo inicializar el control durable de auditoría")
+	}
 
 	app.Get("/health", handlerHealth(pool, ahora))
 

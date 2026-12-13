@@ -11,6 +11,7 @@ import (
 	"github.com/agustin-y2k/sgrc/internal/shared/autorizacion"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 	"github.com/agustin-y2k/sgrc/internal/shared/paginacion"
+	"github.com/agustin-y2k/sgrc/internal/shared/pgtransaccion"
 )
 
 // Handler agrupa todos los endpoints de auth — un solo Service inyectado,
@@ -37,9 +38,7 @@ func NewHandler(svc *application.Service, auditor audit.Auditor, googleClientID,
 		remitenteDeCorreo: remitenteDeCorreo}
 }
 
-// auditar registra una entrada de auditoría sin abortar la respuesta HTTP si
-// falla — un fallo de accountability no debe deshacer una acción de negocio
-// que ya se ejecutó con éxito (ver docs/09-seguridad-rbac.md §5).
+// auditar participa de la unidad de trabajo HTTP: un fallo impide el commit.
 func (h *Handler) auditar(c *fiber.Ctx, actorID, accion, entidad string, entidadID *string, detalle map[string]any) {
 	if err := h.auditor.Registrar(c.UserContext(), audit.Entrada{
 		UsuarioID: actorID,
@@ -49,7 +48,8 @@ func (h *Handler) auditar(c *fiber.Ctx, actorID, accion, entidad string, entidad
 		Detalle:   detalle,
 		IPOrigen:  middleware.IPCliente(c),
 	}); err != nil {
-		log.Printf("auditoría: no se pudo registrar %s sobre %s: %v", accion, entidad, err)
+		pgtransaccion.Rechazar(c.UserContext(), err)
+		log.Printf("auditoría: no se pudo registrar %s sobre %s", accion, entidad)
 	}
 }
 
@@ -132,14 +132,10 @@ func (h *Handler) RestablecerPassword(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, "cuerpo de la petición inválido")
 	}
 
-	usuarioID, err := h.svc.RestablecerPasswordConCodigo(c.UserContext(), req.Email, req.Codigo, req.PasswordNueva)
+	_, err := h.svc.RestablecerPasswordConCodigo(c.UserContext(), req.Email, req.Codigo, req.PasswordNueva)
 	if err != nil {
 		return mapearError(err)
 	}
-
-	// El actor es la propia cuenta: acá no hay ningún Admin ni ningún token, la
-	// persona probó ser el dueño con el código que le llegó al mail.
-	h.auditar(c, usuarioID, audit.PasswordRecuperadaPorEmail, "usuario", &usuarioID, nil)
 
 	// Sin token: el cambio de contraseña no inicia sesión.
 	return c.SendStatus(fiber.StatusNoContent)

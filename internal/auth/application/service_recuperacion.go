@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/agustin-y2k/sgrc/internal/auth/domain"
+	"github.com/agustin-y2k/sgrc/internal/shared/audit"
 	"github.com/agustin-y2k/sgrc/internal/shared/eventbus"
 	"github.com/agustin-y2k/sgrc/internal/shared/pgtransaccion"
 )
@@ -176,6 +177,10 @@ func (s *Service) RestablecerPasswordConCodigo(ctx context.Context, email, codig
 			return err
 		}
 		_, err = repo.ActualizarPassword(ctx, actual, hash, false)
+		if err == nil && s.auditor != nil {
+			err = s.auditor.Registrar(ctx, audit.Entrada{UsuarioID: u.ID, Accion: audit.PasswordRecuperadaPorEmail,
+				Entidad: "usuario", EntidadID: &u.ID, Categoria: "seguridad", Resultado: audit.Exito})
+		}
 		return err
 	})
 	if err != nil {

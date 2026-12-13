@@ -47,7 +47,8 @@ func esIDInvalido(err error) bool {
 // sola consulta preparada que sirve para todas las combinaciones, en vez de
 // concatenar SQL según qué campos vinieron.
 const condiciones = `
-	WHERE ($1::text IS NULL OR a.accion = $1)
+	WHERE (a.categoria <> 'control' OR $1::text = 'AUDITORIA_CONTROL')
+	  AND ($1::text IS NULL OR a.accion = $1)
 	  AND ($2::text IS NULL OR a.entidad = $2
 	       OR ($2 = 'equipo' AND a.entidad = 'pc')
 	       OR ($2 = 'licencia_software' AND a.entidad = 'licencia'))
@@ -133,7 +134,7 @@ func (r *PostgresRepo) Listar(ctx context.Context, f domain.Filtro, p paginacion
 }
 
 func (r *PostgresRepo) AccionesEnUso(ctx context.Context) ([]string, error) {
-	return r.valoresDistintos(ctx, `SELECT DISTINCT accion FROM audit_log ORDER BY accion`)
+	return r.valoresDistintos(ctx, `SELECT DISTINCT accion FROM audit_log WHERE categoria<>'control' ORDER BY accion`)
 }
 
 func (r *PostgresRepo) EntidadesEnUso(ctx context.Context) ([]string, error) {

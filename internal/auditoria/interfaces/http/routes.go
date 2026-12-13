@@ -17,5 +17,6 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	autenticado := aut.Requerida()
 
 	auditoria.Get("/", autenticado, middleware.RequirePermiso(autorizacion.AuditoriaLeer), h.Listar)
+	auditoria.Get("/salida", autenticado, middleware.RequirePermiso(autorizacion.AuditoriaLeer), h.Salida)
 	auditoria.Get("/opciones", autenticado, middleware.RequirePermiso(autorizacion.AuditoriaLeer), h.Opciones)
 }

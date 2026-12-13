@@ -106,6 +106,8 @@ type CuentaVigente func(ctx context.Context, usuarioID string) (EstadoDeCuenta, 
 // secreto con el que se verifica la firma, y la consulta que dice si la
 // cuenta sigue habilitada.
 type Autenticacion struct {
+	OperacionAuditada  UnidadDeTrabajo
+	RegistrarOperacion fiber.Handler
 	// En producción se exige para los perfiles privilegiados. No es una
 	// opción de la petición ni una afirmación de un JWT del cliente.
 	ExigirMFA    bool
@@ -144,7 +146,7 @@ func (a Autenticacion) requerida(sinMFA bool) fiber.Handler {
 		if claims := ClaimsFromCtx(c); !sinMFA && a.ExigirMFA && claims != nil && autorizacion.RequiereMFA(claims.Rol) && !MFAValidaEn(claims, time.Now()) {
 			return pedirMFA(c, "verificacion")
 		}
-		return c.Next()
+		return a.continuar(c)
 	}
 }
 
@@ -156,7 +158,7 @@ func (a Autenticacion) RequeridaPermitiendoPasswordVencida() fiber.Handler {
 		if err := validar(c); err != nil {
 			return err
 		}
-		return c.Next()
+		return a.continuar(c)
 	}
 }
 

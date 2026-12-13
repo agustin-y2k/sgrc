@@ -105,3 +105,23 @@ func TestPerfilesHTTP_TampocoSeConsultaAuditoriaSinMFA(t *testing.T) {
 		t.Fatal("la consulta no exigió MFA")
 	}
 }
+
+func TestPerfilesHTTP_SalidaDeAuditoriaExigeLecturaYMFA(t *testing.T) {
+	for _, rol := range []string{"DOCENTE", "OPERADOR", "AUDITOR", "ADMIN"} {
+		for _, mfa := range []bool{false, true} {
+			app := appDePermisosDeTest(rol, mfa)
+			resp, err := app.Test(httptest.NewRequest("GET", "/api/auditoria/salida", nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			esperado := 403
+			if mfa && (rol == "AUDITOR" || rol == "ADMIN") {
+				esperado = 503
+			} // El fixture no tiene repositorio; llegó al handler.
+			if resp.StatusCode != esperado {
+				t.Fatalf("rol=%s mfa=%v estado=%d", rol, mfa, resp.StatusCode)
+			}
+		}
+	}
+}

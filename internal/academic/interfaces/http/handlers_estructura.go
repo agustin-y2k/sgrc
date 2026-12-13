@@ -17,11 +17,16 @@ import (
 // siguiente.
 func (h *Handler) ExportarEstructura(c *fiber.Ctx) error {
 	cicloID := c.Params("cicloId")
+	claims, err := claimsDelContexto(c)
+	if err != nil {
+		return err
+	}
 
 	cursos, err := h.svc.ExportarEstructura(c.UserContext(), cicloID)
 	if err != nil {
 		return mapearError(err)
 	}
+	h.auditar(c, claims.UserID, audit.EstructuraExportada, "ciclo_lectivo", &cicloID, nil)
 	return c.JSON(fiber.Map{"cursos": toCursosConMateriasDTO(cursos)})
 }
 
