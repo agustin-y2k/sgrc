@@ -143,6 +143,28 @@ func (r *PostgresRepo) EntidadesEnUso(ctx context.Context) ([]string, error) {
 		ELSE entidad END AS entidad FROM audit_log ORDER BY entidad`)
 }
 
+// Sólo identidades que figuran en el registro visible. No enumera cuentas sin
+// actividad ni requiere permisos administrativos sobre el módulo de usuarios.
+func (r *PostgresRepo) ActoresEnUso(ctx context.Context) ([]domain.Actor, error) {
+	rows, err := r.pool.Query(ctx, `SELECT DISTINCT a.usuario_id::text,
+ COALESCE(u.nombre,''),COALESCE(u.apellido,'')
+ FROM public.audit_log a LEFT JOIN public.usuario u ON u.id=a.usuario_id
+ WHERE a.categoria<>'control' ORDER BY 3,2,1`)
+	if err != nil {
+		return nil, fmt.Errorf("leyendo actores de auditoría: %w", err)
+	}
+	defer rows.Close()
+	actores := []domain.Actor{}
+	for rows.Next() {
+		var a domain.Actor
+		if err := rows.Scan(&a.ID, &a.Nombre, &a.Apellido); err != nil {
+			return nil, fmt.Errorf("leyendo identidad de auditoría: %w", err)
+		}
+		actores = append(actores, a)
+	}
+	return actores, rows.Err()
+}
+
 func (r *PostgresRepo) valoresDistintos(ctx context.Context, consulta string) ([]string, error) {
 	rows, err := r.pool.Query(ctx, consulta)
 	if err != nil {

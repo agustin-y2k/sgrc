@@ -6,7 +6,7 @@ import type {
 import { apiFetch } from "@/lib/api-client"
 
 /**
- * El registro de auditoría, de lo más nuevo a lo más viejo (solo Admin).
+ * El registro de auditoría, de lo más nuevo a lo más viejo (ADMIN y AUDITOR).
  *
  * Los filtros vacíos NO se mandan: el backend desactiva un filtro cuando no
  * viene, y mandarlo vacío buscaría la cadena vacía.
@@ -22,7 +22,7 @@ export function listarAuditoria(filtro: FiltroDeAuditoria, pagina: number) {
   return apiFetch<RespuestaAuditoria>(`/api/auditoria/${query ? `?${query}` : ""}`)
 }
 
-/** Qué acciones y entidades existen hoy en el registro (solo Admin). */
+/** Qué acciones y entidades existen hoy en el registro (ADMIN y AUDITOR). */
 export function opcionesDeAuditoria() {
   return apiFetch<OpcionesDeAuditoria>("/api/auditoria/opciones")
 }

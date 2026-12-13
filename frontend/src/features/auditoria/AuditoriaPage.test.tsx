@@ -5,8 +5,7 @@ import userEvent from "@testing-library/user-event"
 import * as adminApi from "@/features/admin/api"
 import { AuditoriaPage } from "@/features/auditoria/AuditoriaPage"
 import * as auditoriaApi from "@/features/auditoria/api"
-import type { EntradaDeAuditoria } from "@/features/auditoria/types"
-import type { Usuario } from "@/features/auth/types"
+import type { ActorDeAuditoria, EntradaDeAuditoria } from "@/features/auditoria/types"
 
 vi.mock("@/features/auditoria/api")
 vi.mock("@/features/admin/api")
@@ -25,19 +24,8 @@ function entrada(over: Partial<EntradaDeAuditoria> = {}): EntradaDeAuditoria {
   }
 }
 
-function usuario(over: Partial<Usuario> = {}): Usuario {
-  return {
-    id: "u1",
-    nombre: "Marta",
-    apellido: "Fernández",
-    email: "marta@example.com",
-    rol: "ADMIN",
-    estado: "APROBADA",
-    fechaRegistro: "2026-01-01T00:00:00Z",
-    fechaAprobacion: "2026-01-02T00:00:00Z",
-    debeCambiarPassword: false,
-    ...over,
-  }
+function usuario(over: Partial<ActorDeAuditoria> = {}): ActorDeAuditoria {
+  return { id: "u1", nombre: "Marta", apellido: "Fernández", ...over }
 }
 
 function renderPagina() {
@@ -60,19 +48,25 @@ describe("AuditoriaPage", () => {
     vi.mocked(auditoriaApi.opcionesDeAuditoria).mockResolvedValue({
       acciones: ["CURSO_ELIMINADO", "EQUIPO_DADO_DE_BAJA"],
       entidades: ["curso", "equipo"],
+      actores: [usuario(), usuario({ id: "u2", nombre: "Juan", apellido: "Pérez" })],
     })
     vi.mocked(auditoriaApi.listarAuditoria).mockResolvedValue({
       data: [entrada()],
       meta: { total: 1, page: 1, pageSize: 50 },
     })
-    vi.mocked(adminApi.listarUsuarios).mockResolvedValue({
-      data: [usuario(), usuario({ id: "u2", nombre: "Juan", apellido: "Pérez" })],
-      meta: { total: 2, page: 1, pageSize: 200 },
-    })
+    vi.mocked(adminApi.listarUsuarios).mockRejectedValue(
+      new Error("403: listado reservado para administración")
+    )
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("consulta los filtros con permiso de auditoría sin pedir el listado administrativo de usuarios", async () => {
+    renderPagina()
+    await screen.findByRole("option", { name: "Pérez, Juan" })
+    expect(adminApi.listarUsuarios).not.toHaveBeenCalled()
   })
 
   it("muestra avisos locales sin afirmar una copia externa ni una resolución", async () => {
@@ -368,18 +362,15 @@ describe("AuditoriaPage", () => {
 
   it("los catálogos fallidos no se presentan como opciones vacías", async () => {
     vi.mocked(auditoriaApi.opcionesDeAuditoria).mockRejectedValueOnce(new Error("Caída"))
-    vi.mocked(adminApi.listarUsuarios).mockRejectedValueOnce(new Error("Caída"))
     const user = userEvent.setup()
     renderPagina()
     await screen.findByText(/No pudimos consultar las acciones/)
-    await screen.findByText(/No pudimos consultar las personas/)
     expect(screen.getByLabelText("Acción")).toBeDisabled()
     expect(screen.getByLabelText("Sobre qué")).toBeDisabled()
     expect(screen.getByLabelText("Quién")).toBeDisabled()
     await screen.findByText(/desde 10.0.0.7/)
     await user.click(screen.getAllByRole("button", { name: "Reintentar" })[0])
     await screen.findByRole("option", { name: "Curso eliminado" })
-    await user.click(screen.getByRole("button", { name: "Reintentar" }))
     await screen.findByRole("option", { name: "Pérez, Juan" })
     expect(screen.getByLabelText("Quién")).toBeEnabled()
   })
@@ -472,6 +463,7 @@ describe("AuditoriaPage", () => {
     vi.mocked(auditoriaApi.opcionesDeAuditoria).mockResolvedValue({
       acciones: ["CAMBIO_TRANSACCIONAL"],
       entidades: ["equipo"],
+      actores: [],
     })
     vi.mocked(auditoriaApi.listarAuditoria).mockResolvedValue({
       data: [entrada({ entidad: "pc" })],

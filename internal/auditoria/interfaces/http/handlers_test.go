@@ -39,6 +39,11 @@ func (r *repoHTTP) EntidadesEnUso(context.Context) ([]string, error) {
 	return []string{"equipo"}, r.err
 }
 
+func (r *repoHTTP) ActoresEnUso(context.Context) ([]domain.Actor, error) {
+	r.llamadas++
+	return []domain.Actor{{ID: "actor", Nombre: "Ana", Apellido: "Prueba"}}, r.err
+}
+
 func pruebaAuditoria(t *testing.T) (*fiber.App, *repoHTTP, *authtest.Registro, []byte) {
 	t.Helper()
 	repo := &repoHTTP{}
@@ -163,4 +168,17 @@ func TestAuditoria_ErroresDeRepositorio(t *testing.T) {
 			consultar(t, app, caso.ruta, registro.Token(secret, "admin", "ADMIN"), caso.estado)
 		})
 	}
+}
+
+func TestOpcionesAuditoria_AuditorObtieneIdentidadesMinimas(t *testing.T) {
+	app, _, registro, secret := pruebaAuditoria(t)
+	cuerpo := consultar(t, app, "/api/auditoria/opciones", registro.Token(secret, "auditor", "AUDITOR"), 200)
+	var actores []map[string]json.RawMessage
+	if err := json.Unmarshal(cuerpo["actores"], &actores); err != nil {
+		t.Fatal(err)
+	}
+	if len(actores) != 1 || len(actores[0]) != 3 || string(actores[0]["id"]) != `"actor"` || string(actores[0]["nombre"]) != `"Ana"` || string(actores[0]["apellido"]) != `"Prueba"` {
+		t.Fatal("el catálogo debe exponer sólo ID, nombre y apellido de quienes figuran en auditoría")
+	}
+	consultar(t, app, "/api/auditoria/opciones", registro.Token(secret, "operador", "OPERADOR"), 403)
 }

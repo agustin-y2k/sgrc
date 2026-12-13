@@ -26,4 +26,5 @@ type Repo interface {
 	AccionesEnUso(ctx context.Context) ([]string, error)
 	// EntidadesEnUso, lo mismo para el otro eje.
 	EntidadesEnUso(ctx context.Context) ([]string, error)
+	ActoresEnUso(ctx context.Context) ([]domain.Actor, error)
 }

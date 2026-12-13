@@ -351,6 +351,57 @@ func TestOpciones_RegistroVacio(t *testing.T) {
 	if acciones == nil {
 		t.Error("tendría que ser una lista vacía, no nil")
 	}
+	actores, err := repo.ActoresEnUso(context.Background())
+	if err != nil || actores == nil || len(actores) != 0 {
+		t.Fatalf("catálogo vacío de actores: %v %v", actores, err)
+	}
+}
+
+func TestActores_IdentidadesRegistradasSinEnumerarUsuarios(t *testing.T) {
+	pool := levantarPostgresDeTest(t)
+	ctx := context.Background()
+	repo := NewPostgresRepo(pool)
+	admin := crearUsuario(t, pool, "Marta", "Fernández")
+	sinActividad := crearUsuario(t, pool, "Sin", "Actividad")
+	eliminado := uuid.NewString()
+	anotar(t, pool, admin, "CURSO_ELIMINADO", "curso", nil, hoy)
+	anotar(t, pool, admin, "CURSO_ELIMINADO", "curso", nil, ayer)
+	anotar(t, pool, eliminado, "CURSO_ELIMINADO", "curso", nil, hoy)
+	anotar(t, pool, uuid.Nil.String(), "ACCESO_DENEGADO", "seguridad", nil, hoy)
+	anotar(t, pool, sinActividad, "AUDITORIA_CONTROL", "seguridad", nil, hoy)
+	actores, err := repo.ActoresEnUso(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actores) != 3 {
+		t.Fatalf("se duplicaron actores o se enumeraron usuarios sin actividad: %v", actores)
+	}
+	porID := map[string]domain.Actor{}
+	for _, a := range actores {
+		porID[a.ID] = a
+	}
+	if porID[admin].Nombre != "Marta" || porID[admin].Apellido != "Fernández" || porID[eliminado].Nombre != "" || porID[uuid.Nil.String()].Nombre != "" {
+		t.Fatal("identidades resueltas incorrectamente")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM usuario WHERE id=$1`, admin); err != nil {
+		t.Fatal(err)
+	}
+	actores, err = repo.ActoresEnUso(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encontrado := false
+	for _, a := range actores {
+		if a.ID == admin {
+			encontrado = true
+			if a.Nombre != "" || a.Apellido != "" {
+				t.Fatal("se inventó una identidad después de eliminar la cuenta")
+			}
+		}
+	}
+	if !encontrado {
+		t.Fatal("se perdió el actor al eliminar la cuenta")
+	}
 }
 
 // Los alias describen la misma ficha, pero el historial original es inmutable.

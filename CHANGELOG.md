@@ -3,6 +3,10 @@
 Las versiones del sistema siguen la numeración mayor, menor y parche. Las
 notas de cada versión describen los cambios respecto de la versión anterior.
 
+## En desarrollo — filtros de auditoría por permiso
+
+- ADMIN y AUDITOR filtran por identidades presentes en el registro sin consultar el listado administrativo de usuarios. El catálogo expone sólo ID, nombre y apellido y conserva actores eliminados/sistema. Mantiene la denegación de administración de usuarios a AUDITOR.
+
 ## En desarrollo — auditoría y avisos de seguridad
 
 - Operaciones sensibles y evidencia en una misma transacción, sin repetir handlers HTTP ni publicar sesiones si falla su registro. Rechazos con referencias HMAC y correlación generada por el servidor.

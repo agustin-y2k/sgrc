@@ -9,7 +9,6 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
-import * as adminApi from "@/features/admin/api"
 import * as auditoriaApi from "@/features/auditoria/api"
 import {
   accionLegible,
@@ -21,7 +20,6 @@ import {
 } from "@/features/auditoria/types"
 import { ErrorDeConsulta } from "@/components/ErrorDeConsulta"
 import { errorRangoFechas } from "@/lib/rango-fechas"
-import { todasLasPaginas } from "@/lib/todas-las-paginas"
 import { formatearFechaYHora } from "@/lib/fechas"
 import { contar } from "@/lib/plural"
 import { actorLegible, detalleLegible, resumenDelDetalle } from "./detalle"
@@ -56,20 +54,6 @@ export function AuditoriaPage() {
     queryFn: auditoriaApi.opcionesDeAuditoria,
   })
 
-  // Quién: se recorren todas las páginas para no omitir personas.
-  // Se pide acá y no se escribe el id a mano porque el filtro del backend es
-  // por id, y nadie tiene a mano el UUID de una persona.
-  const consultaUsuarios = useQuery({
-    queryKey: ["usuarios", "para-auditoria"],
-    queryFn: () =>
-      todasLasPaginas((pagina) =>
-        adminApi.listarUsuarios({
-          pageSize: 200,
-          ...(pagina > 1 ? { page: pagina } : {}),
-        })
-      ),
-  })
-
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["auditoria", filtro, pagina],
     queryFn: () => auditoriaApi.listarAuditoria(filtro, pagina),
@@ -77,9 +61,9 @@ export function AuditoriaPage() {
   })
 
   const opciones = consultaOpciones.data
-  const usuarios = consultaUsuarios.data
+  const actores = opciones?.actores
   const opcionesListas = consultaOpciones.isSuccess && !consultaOpciones.error
-  const usuariosListos = consultaUsuarios.isSuccess && !consultaUsuarios.error
+  const actoresListos = opcionesListas
   useEffect(() => {
     if (!data || error || isFetching || errorFechas) return
     const ultima = Math.max(1, Math.ceil(data.meta.total / data.meta.pageSize))
@@ -168,22 +152,12 @@ export function AuditoriaPage() {
       {consultaOpciones.error && (
         <div className="mb-4">
           <ErrorDeConsulta
-            mensaje="No pudimos consultar las acciones y los tipos de ficha para filtrar."
+            mensaje="No pudimos consultar las acciones, las personas y los tipos de ficha para filtrar."
             reintentando={consultaOpciones.isFetching}
             onReintentar={() => void consultaOpciones.refetch()}
           />
         </div>
       )}
-      {consultaUsuarios.error && (
-        <div className="mb-4">
-          <ErrorDeConsulta
-            mensaje="No pudimos consultar las personas para filtrar."
-            reintentando={consultaUsuarios.isFetching}
-            onReintentar={() => void consultaUsuarios.refetch()}
-          />
-        </div>
-      )}
-
       <Card className="mb-4">
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="grid gap-1.5">
@@ -241,27 +215,30 @@ export function AuditoriaPage() {
             <Select
               id="filtro-usuario"
               value={filtro.usuarioId ?? ""}
-              disabled={!usuariosListos}
+              disabled={!actoresListos}
               onChange={(e) => cambiar("usuarioId", e.target.value)}
             >
               <option value="">
-                {consultaUsuarios.isPending
+                {consultaOpciones.isPending
                   ? "Cargando personas…"
-                  : !usuariosListos
+                  : !actoresListos
                     ? "Personas no disponibles"
                     : "Cualquiera"}
               </option>
               {filtro.usuarioId &&
-                !(usuarios?.data ?? []).some((u) => u.id === filtro.usuarioId) && (
+                !(actores ?? []).some((u) => u.id === filtro.usuarioId) && (
                   <option value={filtro.usuarioId}>
                     {actorElegido && actorElegido.actorId === filtro.usuarioId
                       ? actorLegible(actorElegido)
                       : "Cuenta que ya no figura en usuarios"}
                   </option>
                 )}
-              {(usuarios?.data ?? []).map((u) => (
+              {(actores ?? []).map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.apellido}, {u.nombre}
+                  {actorLegible({
+                    actorId: u.id,
+                    actorNombre: [u.apellido, u.nombre].filter(Boolean).join(", "),
+                  })}
                 </option>
               ))}
             </Select>

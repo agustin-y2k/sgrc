@@ -30,10 +30,11 @@ func (s *Service) Listar(ctx context.Context, f domain.Filtro, p paginacion.Pagi
 }
 
 // OpcionesDeFiltro son los valores que existen HOY en el registro, para armar
-// los dos selectores de la pantalla.
+// los selectores de la pantalla.
 type OpcionesDeFiltro struct {
 	Acciones  []string
 	Entidades []string
+	Actores   []domain.Actor
 }
 
 func (s *Service) OpcionesDeFiltro(ctx context.Context) (*OpcionesDeFiltro, error) {
@@ -45,5 +46,9 @@ func (s *Service) OpcionesDeFiltro(ctx context.Context) (*OpcionesDeFiltro, erro
 	if err != nil {
 		return nil, err
 	}
-	return &OpcionesDeFiltro{Acciones: acciones, Entidades: entidades}, nil
+	actores, err := s.repo.ActoresEnUso(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &OpcionesDeFiltro{Acciones: acciones, Entidades: entidades, Actores: actores}, nil
 }

@@ -1,8 +1,9 @@
 package http
 
 import (
-	evidencia "github.com/agustin-y2k/sgrc/internal/evidencia/application"
 	"time"
+
+	evidencia "github.com/agustin-y2k/sgrc/internal/evidencia/application"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -20,7 +21,7 @@ func NewHandler(svc *application.Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// GET /api/auditoria (Admin)
+// GET /api/auditoria (ADMIN y AUDITOR)
 //
 // Nota deliberada: consultar el registro NO se audita. Una auditoría que se
 // audita a sí misma crece con cada consulta y entierra los cambios de verdad
@@ -65,15 +66,18 @@ func (h *Handler) Listar(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": data, "meta": pagina.Meta(total)})
 }
 
-// GET /api/auditoria/opciones (Admin) — qué acciones y entidades existen HOY en
-// el registro, para armar los dos selectores sin ofrecer valores que en esta
-// instalación nunca ocurrieron.
+// GET /api/auditoria/opciones (ADMIN y AUDITOR): acciones, entidades e
+// identidades presentes en el registro, sin consultar el listado administrativo.
 func (h *Handler) Opciones(c *fiber.Ctx) error {
 	opciones, err := h.svc.OpcionesDeFiltro(c.UserContext())
 	if err != nil {
 		return mapearError(err)
 	}
-	return c.JSON(opcionesResponse{Acciones: opciones.Acciones, Entidades: opciones.Entidades})
+	actores := make([]actorResponse, len(opciones.Actores))
+	for i, a := range opciones.Actores {
+		actores[i] = actorResponse{ID: a.ID, Nombre: a.Nombre, Apellido: a.Apellido}
+	}
+	return c.JSON(opcionesResponse{Acciones: opciones.Acciones, Entidades: opciones.Entidades, Actores: actores})
 }
 
 func (h *Handler) ConSalida(salida evidencia.Consulta) *Handler { h.salida = salida; return h }
