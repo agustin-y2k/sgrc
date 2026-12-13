@@ -1504,3 +1504,13 @@ al ejecutar `make local-init`, por lo que la plantilla nueva no lo sobrescribe.
 `make local` ya selecciona `--env-file .env.local` para interpolar sus valores.
 Ver [entorno local](15-entorno-local.md) y
 [entorno mínimo por servicio](09-seguridad-rbac.md#entorno-mínimo-por-servicio).
+
+## Auditoría y avisos de seguridad
+
+Al actualizar a la migración 041, configurar una clave aleatoria independiente
+`AUDIT_CORRELATION_SECRET` antes de iniciar la API. El analizador local opcional
+requiere su propio rol de base y el perfil Compose `auditoria`. Sus avisos se
+consultan desde el registro, con ADMIN/AUDITOR y MFA. No exige proveedor ni
+salida externa. El procedimiento de [activación y evidencia](21-auditoria-y-evidencia.md)
+detalla permisos, retención, traslado y las dos salidas HTTP opcionales por
+instalación. No hay purga automática de sus colas ni borrado desde la interfaz.

@@ -3,6 +3,13 @@
 Las versiones del sistema siguen la numeración mayor, menor y parche. Las
 notas de cada versión describen los cambios respecto de la versión anterior.
 
+## En desarrollo — auditoría y avisos de seguridad
+
+- Operaciones sensibles y evidencia en una misma transacción, sin repetir handlers HTTP ni publicar sesiones si falla su registro. Rechazos con referencias HMAC y correlación generada por el servidor.
+- Migración 041: cola durable minimizada por evento, evaluación independiente, avisos deduplicados y permisos separados para el analizador. El exportador no puede alterar evidencia ni datos operativos.
+- Avisos consultables en auditoría sin proveedores externos. Salidas de evidencia y notificaciones opcionales e independientes, con recibos verificados, reintentos y compatibilidad con receptores propios; ningún servicio comercial obligatorio.
+- [Activación, privacidad, protocolo y traslado](docs/21-auditoria-y-evidencia.md), ADR 005 y pruebas de fallos, privilegios, reintentos y commits fuera de orden.
+
 ## En desarrollo — acceso por tarea y MFA
 
 - Perfiles OPERADOR y AUDITOR con catálogo explícito de permisos en cada ruta. Cambios de perfil cierran sesiones y conservan los registros históricos. El mostrador sólo recibe una proyección mínima de destinatarios.

@@ -2879,6 +2879,50 @@ paths:
             fuera de 1-200.
         "403": { description: "No es Admin" }
 
+  /api/auditoria/salida:
+    get:
+      tags: [auditoria]
+      summary: Estado de evidencia y últimos 50 avisos de seguridad
+      description: |
+        ADMIN y AUDITOR con MFA. Sólo lectura; no expone destinos ni secretos.
+        Un aviso entregado no significa resuelto. Sin salida externa se conserva
+        el pendiente; analizar localmente no equivale a una copia recibida.
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      x-roles: [ADMIN, AUDITOR]
+      responses:
+        "200":
+          description: Estado actual y avisos de más reciente a más antiguo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [estado, avisos]
+                properties:
+                  estado:
+                    type: object
+                    required: [evidenciaPendiente, alertasPendientes]
+                    properties:
+                      ultimoControl: { type: string, format: date-time }
+                      evidenciaPendiente: { type: integer, format: int64 }
+                      alertasPendientes: { type: integer, format: int64 }
+                      pendienteDesde: { type: string, format: date-time }
+                      ultimaEvidenciaConfirmada: { type: string, format: date-time }
+                      ultimaAlertaConfirmada: { type: string, format: date-time }
+                  avisos:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      required: [id, regla, ventana, creadoEn]
+                      properties:
+                        id: { type: string, format: uuid }
+                        regla: { type: string }
+                        ventana: { type: string, format: date-time }
+                        creadoEn: { type: string, format: date-time }
+                        confirmadoEn: { type: string, format: date-time }
+        "403": { description: Sin permiso de lectura o MFA. }
+        "503": { description: Estado o avisos temporalmente no disponibles. }
+
   /api/auditoria/opciones:
     get:
       tags: [auditoria]

@@ -281,7 +281,7 @@ La distinción vive en el error de dominio (`ErrPasswordActualIncorrecta`, separ
 ## 5. Tabla de auditoría
 
 
-Desde la migración **025**, los cambios sensibles tienen auditoría transaccional: usuario y recuperación, estructura académica y asignaciones, inventario y cuentas de equipo, incidencias y licencias, reservas y préstamos, jornada, guardias y pedidos de materia. El trigger registra `CAMBIO_TRANSACCIONAL` junto con el cambio; un error al insertar la auditoría revierte también la escritura. Las entradas descriptivas del catálogo HTTP son complementarias y mantienen su política best effort.
+Desde la migración **025**, los cambios sensibles tienen auditoría transaccional: usuario y recuperación, estructura académica y asignaciones, inventario y cuentas de equipo, incidencias y licencias, reservas y préstamos, jornada, guardias y pedidos de materia. El trigger registra `CAMBIO_TRANSACCIONAL` junto con el cambio; un error al insertar la auditoría revierte también la escritura. Desde la migración 041, las entradas descriptivas de las escrituras autenticadas también participan de la misma unidad de trabajo: su fallo impide confirmar la operación. Sesiones y recuperación guardan su evidencia dentro de sus transacciones. Véase [auditoría y evidencia](21-auditoria-y-evidencia.md).
 
 La migración **026** agrega las preferencias de equipos, que determinan quién
 puede desplazar una reserva. También registran actor/IP y revierten su escritura
@@ -315,14 +315,14 @@ original, por actor, ya estaba.
 
 ### Cómo se lee
 
-`GET /api/auditoria` (**sólo Admin**), paginado, de lo más nuevo a lo más viejo,
+`GET /api/auditoria` (**ADMIN y AUDITOR con MFA**), paginado, de lo más nuevo a lo más viejo,
 con filtros combinables por acción, entidad, entidad puntual, actor y rango de
 fechas. `GET /api/auditoria/opciones` devuelve qué acciones y entidades existen
 **hoy** en el registro, para armar los selectores con eso y no con el catálogo
 completo — ofrecer treinta acciones de las que la mitad nunca ocurrió convierte
 un filtro en una lista de callejones sin salida.
 
-Del lado del Admin es la pantalla **Auditoría**.
+La pantalla **Auditoría** también consulta el estado y los últimos avisos de seguridad mediante `GET /api/auditoria/salida`, con el mismo permiso de lectura. Los avisos se generan localmente; las salidas externas se habilitan por instalación.
 
 La pantalla permite reconstruir quién hizo una acción, cuándo ocurrió y qué
 ficha afectó: por ejemplo, un cambio de estado de un equipo, una cancelación de
