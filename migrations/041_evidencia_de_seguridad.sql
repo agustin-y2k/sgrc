@@ -11,7 +11,7 @@ ALTER TABLE audit_log
     ADD COLUMN sujeto_ref varchar(48) CHECK (sujeto_ref ~ '^u1\.[A-Za-z0-9_-]{43}$');
 
 CREATE INDEX idx_audit_seguridad_reciente ON audit_log(creado_en, accion)
-    WHERE categoria IN ('seguridad','control');
+    WHERE categoria='seguridad' OR categoria='control';
 
 -- Un objeto temporal del escritor no puede sustituir el destino del trigger.
 ALTER FUNCTION auditar_cambio_sensible() SET search_path=pg_catalog,public,pg_temp;

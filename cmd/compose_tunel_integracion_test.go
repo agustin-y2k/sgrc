@@ -19,6 +19,7 @@ func TestCompose_TunelOpcionalYReinicio(t *testing.T) {
 		perfiles          []string
 	}{
 		{"produccion", false, false, nil},
+		{"produccion-auditoria-local", false, false, []string{"auditoria"}},
 		{"produccion-tunel", false, false, []string{"tunel"}},
 		{"produccion-tableros", false, false, []string{"observabilidad"}},
 		{"produccion-completo", false, false, []string{"observabilidad", "tunel"}},
@@ -36,12 +37,14 @@ func TestCompose_TunelOpcionalYReinicio(t *testing.T) {
 			}
 			for _, perfil := range tc.perfiles {
 				switch perfil {
+				case "auditoria":
+					esperados = append(esperados, "audit-worker")
 				case "tunel":
 					esperados = append(esperados, "cloudflared")
 				case "observabilidad":
 					esperados = append(esperados, "prometheus", "grafana", "dozzle")
 				case "*":
-					esperados = append(esperados, "cloudflared", "prometheus", "grafana", "dozzle", "db-admin", "bootstrap-admin")
+					esperados = append(esperados, "cloudflared", "prometheus", "grafana", "dozzle", "db-admin", "bootstrap-admin", "audit-worker")
 				}
 			}
 			var actuales []string
