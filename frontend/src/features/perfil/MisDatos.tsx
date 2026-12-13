@@ -62,9 +62,7 @@ export function MisDatos({ usuario }: { usuario: Usuario }) {
     setError(null)
     try {
       const { token } = await perfilApi.actualizarMisDatos(values)
-      // El token viejo dice el nombre viejo en los claims. Hoy ningún endpoint
-      // lo lee, pero se reemplaza igual para que no queden dos versiones de
-      // cómo se llama la persona dando vueltas.
+      // Conserva el marcador CSRF; el cambio de nombre no renueva la sesión.
       setToken(token)
       // refetchUser relee /me: con eso se actualizan solos el saludo del
       // inicio y el nombre del menú de arriba.

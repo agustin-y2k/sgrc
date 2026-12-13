@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ErrEnvFaltante: SEED_ADMIN_EMAIL o SEED_ADMIN_PASSWORD no están seteados.
@@ -44,6 +45,9 @@ func SembrarSiHaceFalta(ctx context.Context, repo Repo, hash HashFunc, email, pa
 
 	if email == "" || password == "" {
 		return ErrEnvFaltante
+	}
+	if strings.Contains(strings.ToLower(password), "cambiar") || password == "admin" || password == "password" {
+		return errors.New("la contraseña inicial no puede ser un valor de ejemplo")
 	}
 	if len(password) < minPasswordLen {
 		return ErrPasswordCorta

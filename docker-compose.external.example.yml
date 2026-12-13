@@ -1,0 +1,11 @@
+# PostgreSQL externo: no iniciar la base local ni esperar su healthcheck.
+# docker compose -f docker-compose.yml -f docker-compose.external.example.yml up -d --build
+# Configurar APP_DATABASE_URL y MIGRATION_DATABASE_URL con identidades distintas
+# y sslmode=verify-full. ADMIN_DATABASE_URL sólo se usa al aprovisionar roles.
+services:
+  postgres:
+    profiles: [base-local]
+  migrate:
+    depends_on: !reset {}
+  db-admin:
+    depends_on: !reset {}

@@ -30,7 +30,7 @@ func TestCompose_TunelOpcionalYReinicio(t *testing.T) {
 	} {
 		t.Run(tc.nombre, func(t *testing.T) {
 			config, _ := resolverComposeAislado(t, tc.local, tc.desarrollo, true, tc.perfiles...)
-			esperados := []string{"frontend", "postgres", "sgrc-app"}
+			esperados := []string{"frontend", "migrate", "postgres", "sgrc-app"}
 			if tc.desarrollo {
 				esperados = append(esperados, "seed-datos")
 			}
@@ -41,13 +41,13 @@ func TestCompose_TunelOpcionalYReinicio(t *testing.T) {
 				case "observabilidad":
 					esperados = append(esperados, "prometheus", "grafana", "dozzle")
 				case "*":
-					esperados = append(esperados, "cloudflared", "prometheus", "grafana", "dozzle")
+					esperados = append(esperados, "cloudflared", "prometheus", "grafana", "dozzle", "db-admin", "bootstrap-admin")
 				}
 			}
 			var actuales []string
 			for nombre, servicio := range config.Services {
 				actuales = append(actuales, nombre)
-				if nombre != "seed-datos" && servicio.Restart != "unless-stopped" {
+				if nombre != "seed-datos" && nombre != "migrate" && nombre != "db-admin" && nombre != "bootstrap-admin" && servicio.Restart != "unless-stopped" {
 					t.Errorf("%s no tiene reinicio automático salvo detención manual", nombre)
 				}
 				if nombre == "cloudflared" && !reflect.DeepEqual(servicio.Profiles, []string{"tunel"}) {

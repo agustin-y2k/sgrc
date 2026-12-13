@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { configurarBaseAislada } from "./base-aislada.mjs"
 import { spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises"
@@ -97,10 +98,12 @@ try {
       SMTP_HOST: "",
       GOOGLE_CLIENT_ID: "",
     }
+const baseAislada = configurarBaseAislada(datos, backend)
     await writeFile(
       composeFile,
       JSON.stringify({
         services: {
+          ...baseAislada.pasos,
           postgres: {
             image: "postgres:16-alpine",
             tmpfs: ["/var/lib/postgresql/data"],
@@ -118,8 +121,8 @@ try {
           },
           "sgrc-app": {
             image: backend,
-            environment: datos,
-            depends_on: { postgres: { condition: "service_healthy" } },
+            environment: baseAislada.runtime,
+            depends_on: { "bootstrap-admin": { condition: "service_completed_successfully" } },
             healthcheck: {
               test: ["CMD", "/sgrc-app", "healthcheck"],
               interval: "2s",

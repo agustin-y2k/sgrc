@@ -58,6 +58,24 @@ func TestCrearCuenta_GuardaLaPasswordCifrada(t *testing.T) {
 	}
 }
 
+func TestCrearCuenta_ContextoConIdentidadPersistida(t *testing.T) {
+	svc, repo := servicioConEquipo(t)
+	// Un adaptador puede resolver una representación distinta de la misma
+	// clave, como UUID con mayúsculas. La identidad devuelta es la canónica.
+	repo.equipos["REPRESENTACION-ALTERNATIVA"] = repo.equipos["eq1"]
+	cuenta, err := svc.CrearCuentaDeEquipo(context.Background(), "REPRESENTACION-ALTERNATIVA", datosDeCuenta("Alumno", domain.VisibilidadPublica), "clave-sintetica")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cuenta.EquipoID != "eq1" {
+		t.Fatal("la cuenta debe conservar la identidad persistida")
+	}
+	_, password, err := svc.RevelarPasswordDeCuenta(context.Background(), cuenta.ID, noEsAdmin)
+	if err != nil || password != "clave-sintetica" {
+		t.Fatalf("la normalización de la clave no debe romper el descifrado: %v", err)
+	}
+}
+
 func TestRevelarPassword_DevuelveLaOriginal(t *testing.T) {
 	svc, _ := servicioConEquipo(t)
 	cuenta, _ := svc.CrearCuentaDeEquipo(context.Background(), "eq1",
@@ -102,32 +120,19 @@ func TestRevelarPassword_ReservadaSiendoAdmin_SeRevela(t *testing.T) {
 	}
 }
 
-// El caso que motiva que visibilidad y privilegio sean dos campos: una cuenta
-// CON privilegios de administrador puede ser pública, y una común puede ser
-// reservada. Deducir una de la otra se equivocaría en los dos sentidos.
-func TestRevelarPassword_ElPrivilegioNoDecideQuienLaVe(t *testing.T) {
-	svc, _ := servicioConEquipo(t)
-
-	adminPublica := datosDeCuenta("Soporte", domain.VisibilidadPublica)
-	adminPublica.Privilegio = domain.PrivilegioAdministrador
-	cuentaAdminPublica, err := svc.CrearCuentaDeEquipo(context.Background(), "eq1", adminPublica, "clave-de-soporte")
-	if err != nil {
-		t.Fatalf("no debería fallar: %v", err)
+// Las cuentas privilegiadas siempre son reservadas, incluidas las filas
+// anteriores que todavía no hayan pasado por la migración de visibilidad.
+func TestRevelarPassword_UnaCuentaAdministrativaNuncaEsPublica(t *testing.T) {
+	svc, repo := servicioConEquipo(t)
+	datos := datosDeCuenta("Soporte", domain.VisibilidadPublica)
+	datos.Privilegio = domain.PrivilegioAdministrador
+	if _, err := svc.CrearCuentaDeEquipo(context.Background(), "eq1", datos, "clave"); !errors.Is(err, domain.ErrCuentaPrivilegiadaPublica) {
+		t.Fatalf("crear cuenta privilegiada pública: %v", err)
 	}
-
-	comunReservada := datosDeCuenta("Direccion", domain.VisibilidadSoloAdmin)
-	cuentaComunReservada, err := svc.CrearCuentaDeEquipo(context.Background(), "eq1", comunReservada, "clave-de-direccion")
-	if err != nil {
-		t.Fatalf("no debería fallar: %v", err)
-	}
-
-	// Cuenta de ADMINISTRADOR pero pública: un docente la ve.
-	if _, _, err := svc.RevelarPasswordDeCuenta(context.Background(), cuentaAdminPublica.ID, noEsAdmin); err != nil {
-		t.Errorf("una cuenta pública la ve cualquiera, aunque sea de administrador: %v", err)
-	}
-	// Cuenta COMÚN pero reservada: un docente no la ve.
-	if _, _, err := svc.RevelarPasswordDeCuenta(context.Background(), cuentaComunReservada.ID, noEsAdmin); !errors.Is(err, ErrNoAutorizado) {
-		t.Errorf("una cuenta reservada no la ve un docente, aunque sea común: %v", err)
+	// Una fila antigua tampoco concede permiso aunque aún diga PUBLICA.
+	repo.cuentas["antigua"] = &domain.CuentaDeEquipo{ID: "antigua", EquipoID: "eq1", Privilegio: domain.PrivilegioAdministrador, Visibilidad: domain.VisibilidadPublica, TienePassword: true, PasswordCifrada: "cifrado"}
+	if _, _, err := svc.RevelarPasswordDeCuenta(context.Background(), "antigua", noEsAdmin); !errors.Is(err, ErrNoAutorizado) {
+		t.Fatalf("revelar cuenta antigua: %v", err)
 	}
 }
 

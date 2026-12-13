@@ -35,7 +35,7 @@ describe("Avatar", () => {
   // localStorage, el pedido llegaba sin autenticar a una ruta que exige
   // estarlo: TODA foto daba 401 y nadie lo notaba, porque caer a las
   // iniciales se ve intencional.
-  it("pide la foto con el token, no con un img suelto", async () => {
+  it("pide la foto con la cookie y sin exponer una credencial en headers", async () => {
     setToken("un-token")
     const espia: ReturnType<typeof vi.fn<typeof fetch>> = vi.fn(async () =>
       // Response es de Node; el Blob de jsdom carece de stream(). El payload
@@ -51,7 +51,9 @@ describe("Avatar", () => {
     expect(llamada).toBeDefined()
     const [url, opciones] = llamada!
     expect(String(url)).toContain("/api/auth/usuarios/u1/foto")
-    expect(new Headers(opciones?.headers).get("Authorization")).toBe("Bearer un-token")
+    expect(new Headers(opciones?.headers).get("Authorization")).toBeNull()
+    expect(opciones?.credentials).toBe("include")
+    expect(new Headers(opciones?.headers).get("X-SGRC-Client")).toBe("browser")
     // Y el token NO viaja en la URL: nginx registra la ruta completa en su
     // log de acceso, así que ahí quedaría un JWT escrito en disco.
     expect(String(url)).not.toContain("un-token")

@@ -42,7 +42,7 @@ type AuthContextValue = {
     credential: string,
     recordarme?: boolean
   ) => Promise<{ debeCambiarPassword: boolean }>
-  logout: () => void
+  logout: () => Promise<void>
   refetchUser: () => Promise<void>
 }
 
@@ -224,7 +224,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [abrirSesion]
   )
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      await authApi.logout()
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        setMotivoDeCierre(
+          "No se pudo cerrar la sesión. Revisá la conexión y volvé a intentar."
+        )
+        throw err
+      }
+    }
     cerrarSesion()
     // El pedido de declarar la jornada vuelve en el próximo inicio: haberlo
     // postergado vale para esta sesión, no para la cuenta.

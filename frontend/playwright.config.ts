@@ -29,7 +29,10 @@ function cargarEnvDelProyecto(): Record<string, string> {
   return valores
 }
 
-const env = cargarEnvDelProyecto()
+const env =
+  process.env.E2E_ADMIN_EMAIL && process.env.E2E_ADMIN_PASSWORD
+    ? {}
+    : cargarEnvDelProyecto()
 process.env.E2E_ADMIN_EMAIL ??= env.SEED_ADMIN_EMAIL
 process.env.E2E_ADMIN_PASSWORD ??= env.SEED_ADMIN_PASSWORD
 

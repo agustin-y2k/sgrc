@@ -41,7 +41,7 @@ func CORS(allowedOrigin string) fiber.Handler {
 		// navegador no hace preflight. En desarrollo, con VITE_API_URL apuntando a
 		// otro puerto, esos tres pedidos los bloqueaba el navegador.
 		AllowMethods:     "GET,POST,PUT,PATCH,DELETE",
-		AllowHeaders:     "Origin,Content-Type,Authorization",
+		AllowHeaders:     "Origin,Content-Type,Authorization,X-CSRF-Token,X-SGRC-Client",
 		AllowCredentials: true,
 		// Sin esto el navegador recibe el header pero no deja leerlo desde otro
 		// origen, y el frontend no puede distinguir una sesión vencida de una

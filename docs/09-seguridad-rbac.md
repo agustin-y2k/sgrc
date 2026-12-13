@@ -1,57 +1,22 @@
 # Seguridad y Control de Acceso — SGRC
 
 ## 1. Autenticación
-- Passwords con hash `argon2id` (resistente a ataques GPU).
-- JWT firmados **`HS256`** (secreto simétrico) — un solo proceso firma y verifica, así que un secreto simétrico cumple la función sin la gestión de un par de claves asimétricas (ver `06-arquitectura.md` §10).
-- La verificación exige **HS256 y `exp`**: rechaza otros algoritmos HMAC y
-  tokens sin expiración antes de consultar la cuenta. Se aplica también a las
-  rutas que permiten cambiar una contraseña temporal.
-- Access token: 24h (`JWT_ACCESS_TTL`). **No hay refresh token**: cuando el access expira se vuelve a iniciar sesión. Para una jornada escolar, renovar la sesión una vez al día es aceptable, y evita el segundo token con su propio almacenamiento, su rotación y su revocación.
-- **"Mantener la sesión iniciada": 30 días** (`JWT_REMEMBER_TTL`), pedido con las casillas de la pantalla de ingreso —una por camino, contraseña y Google (RF-01.13)—. Es la misma sesión de siempre con otra vigencia: mismo token, mismos claims de identidad, mismo RBAC. Lo único que cambia es el `exp`.
 
-  **La casilla arranca apagada y se pide explícitamente.** La escuela tiene máquinas compartidas: dejar una sesión de un mes abierta por omisión en la PC del laboratorio es entregarle la cuenta al siguiente que se siente. Por eso la pantalla lo advierte al lado de la casilla, y un cliente que no mande el campo obtiene la sesión corta.
+La configuración vigente se detalla en [Hardening inmediato](19-hardening-inmediato.md).
 
-  El plazo **no se desliza con el uso**: corre desde el ingreso, igual que el normal. Un token de 30 días vence a los 30 días de haber entrado, se haya usado todos los días o ninguno.
-
-  **La duración viaja en el token** (claim `rec`). Las dos operaciones que vuelven a firmar —cambiar la contraseña (RF-01.7) y editar el propio nombre (RF-01.12)— leen ese claim y conservan la vigencia que tenía la sesión en curso. Sin eso, editar el perfil degradaría en silencio una sesión de 30 días a una de 24h. La contrapartida es que esas dos operaciones **renuevan el plazo completo**: es aceptable porque las dos exigen estar autenticado y ninguna es algo que se haga a diario. La recuperación por autoservicio (RF-01.10) no tiene claims que leer —se hace sin sesión— y devuelve a la persona al ingreso, donde vuelve a elegir.
-
-  **Lo que esto NO agrega es revocación por dispositivo.** Un teléfono perdido con la casilla tildada mantiene el acceso hasta que venza el token; la única forma de cortarlo a distancia sigue siendo cambiar la contraseña de la cuenta, que invalida **todas** las sesiones abiertas por el contador `version_sesion`. Bajar `JWT_REMEMBER_TTL` acorta esa ventana; el resto de las defensas de esta sección (estado de cuenta por request, rol de la base, fallo cerrado) valen igual para una sesión larga que para una corta.
-- Login en un solo paso, con email y contraseña.
-- **Ingreso con cuenta de Google (opcional).** Habilitado solo si el despliegue configura `GOOGLE_CLIENT_ID`; sin eso, los endpoints responden 503 y el frontend no dibuja el botón. Ver §1.1.
-- **Una baja tiene efecto inmediato.** El token sigue siendo la prueba de identidad, pero no alcanza por sí solo: cada request autenticado consulta el estado, el rol y la versión de sesión de la cuenta. Si el usuario ya no existe, no está `APROBADA` o la versión de sesión no coincide, se rechaza aunque el token siga sin expirar. Si cambió de rol, los permisos se evalúan con el rol actual de la base; las acciones que ya no le corresponden reciben 403.
-
-  El cambio a BAJA y el registro de tareas se confirman juntos. Si falla la
-  limpieza académica, la cuenta sigue deshabilitada. Un ADMIN puede completar
-  lo pendiente repitiendo la baja; esto conserva BAJA y no reactiva sesiones.
-  El borrado definitivo se bloquea hasta completar el proceso.
-
-  Un JWT estrictamente stateless sería más barato, pero le dejaría a una cuenta dada de baja hasta un día —o un mes, con la casilla tildada— de acceso **de escritura**, y RF-02.8/02.9 tratan la baja como efectiva de inmediato. La ventana no es teórica: un token emitido antes de la baja escribe en la base después, mientras no expire.
-
-  El costo es una consulta por PK por request autenticado, irrelevante a esta escala. Ante un error de base **falla cerrado** (503, no "pasá igual"), y el rol que vale es el de la base, no el del token: no hay forma de conservar permisos viejos guardándose un token.
-
-- **Cambiar la contraseña cierra las sesiones abiertas** (RF-01.11). El punto anterior verifica el *estado* de la cuenta, que no cambia al cambiar una contraseña; sin algo más, la sesión de quien hubiera entrado con la contraseña vieja sobreviviría hasta que expire su token — hasta un día, o hasta un mes con la casilla tildada. Eso vaciaría de sentido al caso que motiva cambiarla: alguien sospecha que entraron a su cuenta y quiere cortar ese acceso ya.
-
-  Cada cuenta lleva un contador (`usuario.version_sesion`) que viaja dentro del token como el claim `vs`. El middleware lo compara contra el de la fila en el mismo request en el que ya consulta el estado, así que **no cuesta ninguna consulta extra**. Cambiar la contraseña incrementa el contador y todo token anterior deja de valer en el request siguiente. Los tres caminos lo hacen: el cambio voluntario (RF-01.7), el reset asistido por un Admin (RF-01.6) y la recuperación por autoservicio (RF-01.10).
-
-  El orden importa y está escrito en el código: en `CambiarPassword` se incrementa **antes** de firmar el token nuevo. Al revés, quien acaba de cambiar su contraseña recibiría un token con la versión vieja y quedaría afuera por su propio cambio exitoso.
-
-  Es un entero y no una marca de tiempo ("invalidar todo lo emitido antes de X"). `iat` en un JWT tiene resolución de **segundos**, así que comparado contra un `now()` con microsegundos el token recién firmado se rechaza a sí mismo; redondear al segundo lo arregla pero deja una ventana en la que las sesiones abiertas en ese mismo segundo sobreviven. Con un contador no hay nada que redondear.
-
-  El `DEFAULT 0` de la columna coincide con el claim ausente: un token emitido sin el claim sigue valiendo hasta expirar, y recién el primer cambio de contraseña de esa cuenta invalida los suyos.
-
-  Dar de baja o rechazar una cuenta **no** toca el contador: eso lo resuelve el chequeo de estado, y mezclar las dos cosas daría dos formas de expresar lo mismo.
-
-- **El secreto y la verificación de cuenta viajan juntos.** El middleware se construye con los dos a la vez y `RegisterRoutes` de cada paquete recibe ese valor, no el secreto pelado. Es deliberado: pasarlos por separado permitiría montar una ruta que valide la firma y se saltee el estado de la cuenta, que es exactamente el agujero que esto cierra.
-
-- **Qué se calla y qué se dice, y por qué no es lo mismo.** Antes de verificar la credencial, el sistema es deliberadamente opaco: un email inexistente y uno real con la contraseña equivocada devuelven el mismo error y consumen el mismo tiempo (ver el punto siguiente). **Después** de verificarla, deja de haber motivo para esconder nada: quien presentó la contraseña correcta —o un ID token de Google firmado— ya probó que la cuenta es suya, así que se le dice exactamente por qué no puede entrar: pendiente de aprobación, rechazada o dada de baja. Los tres son 403; lo que cambia es la explicación, no el veredicto.
-
-  Un "cuenta no habilitada" genérico para los tres haría que quien se acaba de registrar y quien fue rechazado leyeran lo mismo, sin saber si tienen que esperar, insistir o hablar con alguien.
-
-- **El login tarda lo mismo exista o no la cuenta.** Devolver sin hashear nada cuando el email no existe deja el mensaje de error igual pero no el reloj, y medir el tiempo de respuesta alcanza para enumerar quién tiene cuenta en la institución. Por eso ese camino corre un `argon2id` contra un hash de descarte que no le pertenece a nadie. El hash se calcula una sola vez por proceso: recalcularlo en cada intento habría igualado los tiempos, pero convertiría un endpoint sin autenticar en una forma de gastar 64 MB por request.
+- Contraseñas hasheadas con Argon2id y limitación de concurrencia e intentos.
+- Sesiones opacas con hash en PostgreSQL, revocación por sesión, límite absoluto e inactividad.
+- El navegador utiliza cookie HttpOnly/Secure y protección CSRF; localStorage conserva únicamente el token CSRF.
+- Los clientes API utilizan una credencial opaca explícita, también revocable. Los JWT anteriores no autorizan requests de producción.
+- Logout confirmado por el servidor; listado y cierre de otras sesiones en el perfil.
+- Sesión normal: hasta 12 horas; recordada: hasta 7 días; administración: hasta 8 horas aunque se solicite recordar. Inactividad: 30 minutos, 15 para administración. Los plazos internos configurados menores se respetan.
+- Cada request comprueba estado, rol y versión de cuenta; baja y cambio de contraseña invalidan el acceso anterior. Fallos de DB rechazan acceso.
+- Editar el perfil no extiende la sesión; cambiar contraseña conserva el límite absoluto al rotar la credencial.
+- MFA y separación de permisos administrativos corresponden a la siguiente etapa del diagnóstico: no se presentan como implementados.
 
 ## 1.1 Ingreso con cuenta de Google
 
-Se usa el **flujo de ID token**: el navegador obtiene de Google un JWT firmado, lo manda a `POST /api/auth/google`, y el backend lo verifica y emite el token de siempre. No hay redirects, no hay estado de sesión OAuth, y **no interviene ningún client secret** — el client ID es público. A partir de la respuesta, la sesión es idéntica a la de un login con contraseña: todo el RBAC de §3 sigue funcionando sin cambios porque el token que circula es el nuestro.
+Se usa el **flujo de ID token**: el navegador obtiene de Google un JWT firmado, lo manda a `POST /api/auth/google`, y el backend lo verifica y emite la sesión revocable del sistema. No hay redirects, no hay estado de sesión OAuth, y **no interviene ningún client secret** — el client ID es público. A partir de la respuesta, la sesión es idéntica a la de un login con contraseña: todo el RBAC de §3 sigue funcionando sin cambios porque la autorización se resuelve con nuestra sesión y el estado de cuenta.
 
 **Qué se verifica en cada ID token** (`internal/auth/infrastructure/google_idtoken.go`):
 
@@ -78,7 +43,9 @@ Las claves públicas se cachean respetando el `max-age` que declara Google, acot
 
 **`POST /api/auth/cambiar-password` sí lo dice explícitamente** (409): quien llega ahí ya está autenticado y es dueño de la cuenta, así que no hay nada que revelarle sobre sí mismo. Un Admin puede darle una contraseña con `reset-password` sin romper el vínculo con Google — es la forma de devolverle el acceso a alguien que perdió su cuenta de Google.
 
-## 2. Estructura del JWT
+## 2. Resultado JWT interno del servicio de aplicación
+
+Este JWT es un contrato interno y de fixtures de pruebas. El adaptador HTTP de producción lo convierte en sesión opaca antes de responder; no acepta estos JWT como credenciales de acceso.
 
 ```json
 { "sub": "userId", "rol": "ADMIN|DOCENTE", "nombre": "...", "apellido": "...", "dcp": true, "vs": 3, "exp": ... }
@@ -436,7 +403,7 @@ Eso obliga a separar dos cosas que suelen confundirse:
 | **Visibilidad** (`PUBLICA` / `SOLO_ADMIN`) | Quién, dentro del sistema, puede ver esa contraseña | La aplicación, cuenta por cuenta |
 | **Cifrado** (AES-256-GCM, `CUENTAS_SECRET`) | La copia del archivo: el volcado de `make backup`, la base leída por fuera | `internal/shared/secretos` |
 
-**La visibilidad la marca un `ADMIN`, cuenta por cuenta, y es independiente del privilegio.** Hay cuentas de administrador que todo el mundo usa —la máquina del taller donde hay que instalar cosas— y cuentas comunes que solo administración debe abrir; deducir una de la otra se equivocaría en los dos sentidos.
+**Las cuentas administrativas deben ser `SOLO_ADMIN`.** La migración 036 restringe las anteriores, y tanto la aplicación como la base impiden marcarlas públicas. Las cuentas comunes también pueden reservarse cuando lo requiere la institución.
 
 **Lo que la marca oculta es la contraseña, nunca la cuenta.** El usuario y su privilegio se listan siempre, para cualquier autenticado: saber que una notebook tiene una cuenta de administrador es útil aunque no puedas usarla, y esconderla haría que el inventario mienta por omisión. Por eso el listado no es `soloAdmin` y el 403 al revelar no es un 404: la cuenta ya se sabe que existe.
 
@@ -448,7 +415,7 @@ Eso obliga a separar dos cosas que suelen confundirse:
 
 Ninguna entrada de auditoría guarda la contraseña en su detalle: el registro de quién tocó qué no puede ser, él mismo, otra copia de las contraseñas.
 
-**`CUENTAS_SECRET` es opcional.** Sin ella el sistema arranca igual y las cuentas se registran; lo único que no se puede es guardar contraseñas, y se responde 503 con la explicación en vez de un 500. Es el mismo criterio que SMTP y el ingreso con Google. Si se cambia, lo guardado deja de poder leerse y hay que volver a cargarlo mirando las máquinas.
+**`CUENTAS_SECRET` es opcional.** Sin ella el sistema arranca igual y las cuentas se registran; lo único que no se puede es guardar contraseñas, y se responde 503 con la explicación en vez de un 500. Es el mismo criterio que SMTP y el ingreso con Google. Para cambiarla se configuran claves anteriores y se ejecuta el recifrado transaccional descrito en el documento de hardening.
 
 **Lo que esto NO protege**: quien entra al servidor tiene la clave y la base, porque `CUENTAS_SECRET` vive en el mismo `.env` que `POSTGRES_PASSWORD`. El cifrado defiende la copia que sale del servidor, que es el escenario probable —un `.sql` en un pendrive o en una carpeta compartida—, no al servidor mismo.
 

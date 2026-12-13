@@ -113,9 +113,11 @@ export async function apiFetch<T>(
 
   const response = await fetch(`${baseUrl}${path}`, {
     ...options,
+    credentials: "include",
     headers: {
+      "X-SGRC-Client": "browser",
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(token ? { "X-CSRF-Token": token } : {}),
       ...headers,
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,

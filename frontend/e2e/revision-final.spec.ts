@@ -28,7 +28,7 @@ test.describe("recuperación y paginación de la revisión final", () => {
         return descargas === 1 ? route.abort("failed") : route.continue()
       })
       await login(page, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!)
-      const sesion = await page.evaluate(() => localStorage.getItem("sgrc_token"))
+      const sesion = await page.evaluate(() => localStorage.getItem("sgrc_csrf"))
       if (directa) await page.goto("/reservas")
       else await page.getByRole("link", { name: "Reservas", exact: true }).first().click()
       await expect(
@@ -53,7 +53,7 @@ test.describe("recuperación y paginación de la revisión final", () => {
       await page.keyboard.press("Enter")
       await expect(page.locator("main h1")).toHaveText("Reservas")
       expect(descargas).toBe(2)
-      expect(await page.evaluate(() => localStorage.getItem("sgrc_token"))).toBe(sesion)
+      expect(await page.evaluate(() => localStorage.getItem("sgrc_csrf"))).toBe(sesion)
       expect(escrituras).toEqual([])
     })
   }

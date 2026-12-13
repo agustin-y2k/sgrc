@@ -40,10 +40,8 @@ const (
 // VisibilidadDeCuenta decide a quién se le revela la CONTRASEÑA de esta
 // cuenta. La marca un ADMIN, cuenta por cuenta.
 //
-// Es independiente del privilegio a propósito: puede haber una cuenta de
-// administrador que todo el mundo usa —la máquina del taller donde hay que
-// instalar cosas— y una cuenta común que solo administración debe abrir.
-// Deducirla del privilegio se equivocaría en los dos sentidos.
+// Las cuentas administrativas siempre deben ser reservadas. Las comunes
+// pueden reservarse también cuando lo requiere la institución.
 type VisibilidadDeCuenta string
 
 const (
@@ -65,15 +63,16 @@ const (
 )
 
 var (
-	ErrUsuarioCuentaVacio   = errors.New("hay que indicar el nombre de la cuenta")
-	ErrUsuarioCuentaLargo   = fmt.Errorf("el nombre de la cuenta no puede tener más de %d caracteres", MaxLargoUsuarioCuenta)
-	ErrClaseCuentaVacia     = errors.New("hay que indicar de qué tipo es la cuenta (local, Microsoft, Linux…)")
-	ErrClaseCuentaLarga     = fmt.Errorf("el tipo de cuenta no puede tener más de %d caracteres", MaxLargoClaseCuenta)
-	ErrPrivilegioInvalido   = errors.New("el privilegio tiene que ser COMUN o ADMINISTRADOR")
-	ErrVisibilidadInvalida  = errors.New("la visibilidad tiene que ser PUBLICA o SOLO_ADMIN")
-	ErrNotasCuentaLargas    = fmt.Errorf("las notas no pueden tener más de %d caracteres", MaxLargoNotasCuenta)
-	ErrPasswordCuentaLarga  = fmt.Errorf("la contraseña no puede tener más de %d caracteres", MaxLargoPasswordCuenta)
-	ErrPasswordSinTenerlaEs = errors.New("no se puede guardar una contraseña en una cuenta marcada como libre: o la cuenta pide contraseña, o no la pide")
+	ErrUsuarioCuentaVacio        = errors.New("hay que indicar el nombre de la cuenta")
+	ErrUsuarioCuentaLargo        = fmt.Errorf("el nombre de la cuenta no puede tener más de %d caracteres", MaxLargoUsuarioCuenta)
+	ErrClaseCuentaVacia          = errors.New("hay que indicar de qué tipo es la cuenta (local, Microsoft, Linux…)")
+	ErrClaseCuentaLarga          = fmt.Errorf("el tipo de cuenta no puede tener más de %d caracteres", MaxLargoClaseCuenta)
+	ErrPrivilegioInvalido        = errors.New("el privilegio tiene que ser COMUN o ADMINISTRADOR")
+	ErrVisibilidadInvalida       = errors.New("la visibilidad tiene que ser PUBLICA o SOLO_ADMIN")
+	ErrCuentaPrivilegiadaPublica = errors.New("las cuentas con privilegios de administrador deben ser visibles sólo para administración")
+	ErrNotasCuentaLargas         = fmt.Errorf("las notas no pueden tener más de %d caracteres", MaxLargoNotasCuenta)
+	ErrPasswordCuentaLarga       = fmt.Errorf("la contraseña no puede tener más de %d caracteres", MaxLargoPasswordCuenta)
+	ErrPasswordSinTenerlaEs      = errors.New("no se puede guardar una contraseña en una cuenta marcada como libre: o la cuenta pide contraseña, o no la pide")
 )
 
 // ClaseDeCuentaValida normaliza y valida la clase. Conserva la caja —"Microsoft"
@@ -193,6 +192,9 @@ func (d DatosDeCuenta) Validar() (DatosDeCuenta, error) {
 	if d.Visibilidad != VisibilidadPublica && d.Visibilidad != VisibilidadSoloAdmin {
 		return d, ErrVisibilidadInvalida
 	}
+	if d.Privilegio == PrivilegioAdministrador && d.Visibilidad != VisibilidadSoloAdmin {
+		return d, ErrCuentaPrivilegiadaPublica
+	}
 
 	d.Notas = strings.TrimSpace(d.Notas)
 	if len([]rune(d.Notas)) > MaxLargoNotasCuenta {
@@ -232,7 +234,7 @@ func NuevaCuentaDeEquipo(id, equipoID string, datos DatosDeCuenta, passwordCifra
 	}
 	return &CuentaDeEquipo{
 		ID:              id,
-		EquipoID:        equipoID,
+		EquipoID:        strings.Clone(equipoID),
 		Usuario:         datos.Usuario,
 		Clase:           datos.Clase,
 		Privilegio:      datos.Privilegio,
@@ -255,5 +257,5 @@ func (c *CuentaDeEquipo) HayPasswordGuardada() bool {
 // cualquier usuario con sesión, o solo a un ADMIN. Lo que nunca se oculta es
 // la cuenta en sí ni su privilegio.
 func (c *CuentaDeEquipo) PuedeVerlaCualquiera() bool {
-	return c.Visibilidad == VisibilidadPublica
+	return c.Visibilidad == VisibilidadPublica && c.Privilegio == PrivilegioComun
 }

@@ -1,9 +1,9 @@
-// Guarda el JWT en localStorage — el backend no expone cookie httpOnly ni
-// refresh token, así que hoy es la
-// única opción viable para persistir la sesión entre reloads.
-export const TOKEN_KEY = "sgrc_token"
+// El token legible por JavaScript es sólo una protección CSRF. La credencial
+// de autenticación vive en una cookie HttpOnly y nunca se guarda aquí.
+export const TOKEN_KEY = "sgrc_csrf"
 
 export function getToken(): string | null {
+  localStorage.removeItem("sgrc_token") // Descarta JWT de versiones anteriores.
   return localStorage.getItem(TOKEN_KEY)
 }
 

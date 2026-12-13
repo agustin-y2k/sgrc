@@ -333,6 +333,15 @@ func main() {
 	if esInvocacionDeMigrate(os.Args) {
 		os.Exit(ejecutarMigrate(os.Args, buildDSN()))
 	}
+	if len(os.Args) == 2 && os.Args[1] == "bootstrap-admin" {
+		os.Exit(ejecutarBootstrap(buildDSN()))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "db" {
+		os.Exit(ejecutarDB(os.Args, buildDSN()))
+	}
+	if len(os.Args) == 3 && os.Args[1] == "secretos" && os.Args[2] == "recifrar" {
+		os.Exit(ejecutarRecifrado(buildDSN()))
+	}
 
 	// El contexto se cancela con SIGTERM (lo que manda `docker compose down` /
 	// un redeploy) o Ctrl-C. De él cuelgan el job de vencimiento y el apagado
@@ -402,16 +411,13 @@ func main() {
 	// que enseñárselo recién cuando el pool existe.
 	metricasDelProceso.ObservarPool(pool)
 
-	// ── Esquema al día (ver cmd/migrate.go) ──────────────────────── Antes del
-	// seed a propósito: el Admin inicial se escribe en una tabla que esta
-	// llamada puede estar creando recién ahora.
-	if err := aplicarMigraciones(ctx, dsn); err != nil {
-		log.Fatalf("no se pudo poner la base al día: %v", err)
+	// La API sólo comprueba el esquema y sus privilegios. El despliegue
+	// debe haber ejecutado migrate con otra identidad antes de iniciar.
+	if err := verificarEsquema(ctx, pool); err != nil {
+		log.Fatalf("esquema de base incompatible: %v", err)
 	}
-
-	// ── Seed del primer Admin (RF-01.4), idempotente ────────────────
-	if err := seedAdminSiHaceFalta(ctx, pool, os.Getenv); err != nil {
-		log.Fatalf("no se pudo sembrar el admin inicial: %v", err)
+	if err := verificarRolDeEjecucion(ctx, pool); err != nil {
+		log.Fatalf("configuración insegura de base: %v", err)
 	}
 
 	// ── Eventos durables (ver internal/shared/eventbus) ────────
@@ -419,7 +425,7 @@ func main() {
 	if secretoEventos == "" {
 		secretoEventos = "eventos:" + os.Getenv("JWT_SECRET")
 	}
-	cifradorEventos, err := secretos.Nuevo(secretoEventos)
+	cifradorEventos, err := secretos.NuevoConAnteriores(secretoEventos, os.Getenv("OUTBOX_SECRET_ANTERIORES_JSON"))
 	if err != nil {
 		log.Fatalf("OUTBOX_SECRET: %v", err)
 	}
@@ -519,12 +525,18 @@ func main() {
 
 	authRepo := authinfra.NewPostgresRepo(pool)
 	firmador := authinfra.NewJWTFirmador(jwtSecret, jwtTTL, jwtRecordarmeTTL)
+	gestorSesiones, err := authinfra.NuevaGestionSesiones(pool, jwtSecret, frontendOrigin)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	gestorMaterias := authinfra.NewGestorMateriasDocentePostgres(pool)
 
 	// autenticacion es lo que cada RegisterRoutes usa para proteger sus rutas.
 	autenticacion := middleware.Autenticacion{
-		Secret:  jwtSecret,
-		Vigente: authinfra.NewVerificadorCuentaVigente(pool).Vigente,
+		Secret:   jwtSecret,
+		Vigente:  authinfra.NewVerificadorCuentaVigente(pool).Vigente,
+		Sesiones: gestorSesiones, CookieNombre: gestorSesiones.NombreCookie,
 	}
 	// authCanceladorReservasAdapter envuelve reservationSvc para satisfacer
 	// auth/application.CanceladorReservasDeMateria — auth/ nunca importa
@@ -569,7 +581,7 @@ func main() {
 	// La dirección del remitente sale de la misma variable que usa el enviador,
 	// no de una copia: si la instalación cambia de casilla, las pantallas que la
 	// nombran cambian con ella.
-	authHandler := authhttp.NewHandler(authSvc, auditor, googleClientID, remitenteDeCorreo())
+	authHandler := authhttp.NewHandler(authSvc, auditor, googleClientID, remitenteDeCorreo()).ConSesiones(gestorSesiones, gestorSesiones.NombreCookie, gestorSesiones.Segura)
 
 	// ── reporting ───────────────────────────────────────────────── Se arma
 	// ANTES que academic a propósito: academic necesita envolver reportingSvc
@@ -613,7 +625,7 @@ func main() {
 	// roto — a diferencia de JWT_SECRET, que sí es obligatorio. Lo que no se
 	// perdona es configurarlo corto: vacío arranca, corto no (ver
 	// secretos.MinLongitudSecreto).
-	cifradorDeCuentas, err := secretos.Nuevo(os.Getenv("CUENTAS_SECRET"))
+	cifradorDeCuentas, err := secretos.NuevoConAnteriores(os.Getenv("CUENTAS_SECRET"), os.Getenv("CUENTAS_SECRET_ANTERIORES_JSON"))
 	if err != nil {
 		log.Fatalf("CUENTAS_SECRET: %v. Dejalo vacío si este despliegue no guarda "+
 			"contraseñas de equipos (ver .env.example).", err)
@@ -883,6 +895,7 @@ func main() {
 	// en toda respuesta.
 	app.Use(middleware.SecurityHeaders())
 	app.Use(middleware.CORS(frontendOrigin))
+	app.Use(middleware.CSRF(frontendOrigin, gestorSesiones.NombreCookie, gestorSesiones))
 
 	// Va después de los de seguridad y antes de las rutas, para medir todo
 	// lo que efectivamente se atiende (ver internal/shared/metricas).
@@ -1002,6 +1015,7 @@ func abrirPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 		config.ConnConfig.RuntimeParams = map[string]string{}
 	}
 	config.ConnConfig.RuntimeParams["statement_timeout"] = timeoutDeConsulta
+	config.ConnConfig.RuntimeParams["search_path"] = "pg_catalog,public"
 	// Una transacción abierta y quieta es peor que una consulta lenta: retiene
 	// su conexión Y bloquea la limpieza de filas viejas en toda la base. El
 	// tope va más alto que el de consulta porque una transacción legítima
@@ -1016,12 +1030,32 @@ func abrirPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 }
 
 func buildDSN() string {
+	if dsn := strings.TrimSpace(os.Getenv("DATABASE_URL")); dsn != "" {
+		u, err := url.Parse(dsn)
+		if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
+			log.Fatal("DATABASE_URL debe ser una URL PostgreSQL válida; valor omitido por seguridad")
+		}
+		opciones := u.Query()
+		if opciones.Get("sslmode") == "" {
+			opciones.Set("sslmode", "verify-full")
+		}
+		u.RawQuery = opciones.Encode()
+		return u.String()
+	}
+	sslmode := strings.TrimSpace(os.Getenv("POSTGRES_SSLMODE"))
+	if sslmode == "" {
+		sslmode = "verify-full"
+	}
+	opciones := url.Values{"sslmode": {sslmode}}
+	if ca := os.Getenv("POSTGRES_SSLROOTCERT"); ca != "" {
+		opciones.Set("sslrootcert", ca)
+	}
 	u := url.URL{
 		Scheme:   "postgres",
 		User:     url.UserPassword(os.Getenv("POSTGRES_USER"), os.Getenv("POSTGRES_PASSWORD")),
 		Host:     net.JoinHostPort(os.Getenv("POSTGRES_HOST"), os.Getenv("POSTGRES_PORT")),
 		Path:     "/" + os.Getenv("POSTGRES_DB"),
-		RawQuery: url.Values{"sslmode": {"disable"}}.Encode(),
+		RawQuery: opciones.Encode(),
 	}
 	return u.String()
 }

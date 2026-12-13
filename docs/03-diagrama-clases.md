@@ -103,8 +103,7 @@ classDiagram
     %% `passwordCifrada` son dos cosas distintas porque hay TRES estados: la
     %% cuenta libre, la que pide una contraseña que tenemos anotada, y la que
     %% pide una que no sabemos. `visibilidad` decide quién ve la CONTRASEÑA y
-    %% es independiente del privilegio: hay cuentas de administrador de uso
-    %% común y cuentas comunes reservadas.
+    %% las cuentas administrativas siempre son reservadas; las comunes pueden serlo.
 
     class LicenciaSoftware {
         +UUID id

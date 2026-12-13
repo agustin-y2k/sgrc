@@ -1,5 +1,10 @@
 # Entorno local independiente
 
+> Actualización de hardening: las migraciones 036/037 requieren roles separados,
+> migrador y bootstrap explícitos. Para esta transición y los nuevos comandos,
+> prevalece [Hardening inmediato](19-hardening-inmediato.md).
+
+
 Esta guía sirve para cualquier clon del repositorio. El entorno local usa el
 proyecto Docker Compose `sgrc-local`, su propio volumen `sgrc-local_pgdata` y
 los archivos privados `.env.local` y `docker-compose.local.yml`.

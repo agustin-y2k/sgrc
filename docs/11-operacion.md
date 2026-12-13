@@ -1,5 +1,10 @@
 # Operación — SGRC
 
+> Actualización de hardening: las migraciones 036/037 requieren roles separados,
+> migrador y bootstrap explícitos. Para esta transición y los nuevos comandos,
+> prevalece [Hardening inmediato](19-hardening-inmediato.md).
+
+
 Cómo se pone en marcha el sistema, cómo se para, cómo se reinicia y qué hacer
 cuando algo no anda. Todo desde el servidor de la institución, con Docker
 Compose — no hace falta tener Go ni Node instalados para operarlo.

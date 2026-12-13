@@ -24,8 +24,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 var (
@@ -61,7 +64,9 @@ const MinLongitudSecreto = 32
 // además de cifrar autentica: un valor alterado en la base no descifra a
 // basura silenciosa, falla.
 type Cifrador struct {
-	aead cipher.AEAD
+	aead   cipher.AEAD
+	id     string
+	claves map[string]cipher.AEAD
 }
 
 // Nuevo deriva la clave de cifrado del secreto del .env. Devuelve nil sin
@@ -95,7 +100,35 @@ func Nuevo(secreto string) (*Cifrador, error) {
 	if err != nil {
 		return nil, fmt.Errorf("armando GCM: %w", err)
 	}
-	return &Cifrador{aead: aead}, nil
+	huella := sha256.Sum256(append([]byte("sgrc:key-id:"), clave[:]...))
+	id := hex.EncodeToString(huella[:8])
+	return &Cifrador{aead: aead, id: id, claves: map[string]cipher.AEAD{id: aead}}, nil
+}
+
+// Las claves anteriores son sólo de lectura. JSON evita ambigüedad cuando
+// un secreto contiene comas o espacios; nunca se incluyen valores en errores.
+func NuevoConAnteriores(secreto, anterioresJSON string) (*Cifrador, error) {
+	c, err := Nuevo(secreto)
+	if err != nil {
+		return nil, err
+	}
+	var anteriores []string
+	if strings.TrimSpace(anterioresJSON) != "" {
+		if err := json.Unmarshal([]byte(anterioresJSON), &anteriores); err != nil || len(anteriores) > 8 {
+			return nil, errors.New("la lista de claves anteriores debe ser un array JSON de hasta ocho secretos")
+		}
+	}
+	if c == nil && len(anteriores) > 0 {
+		return nil, errors.New("las claves anteriores requieren una clave activa")
+	}
+	for _, secretoAnterior := range anteriores {
+		anterior, err := Nuevo(secretoAnterior)
+		if err != nil || anterior == nil {
+			return nil, errors.New("hay una clave anterior inválida")
+		}
+		c.claves[anterior.id] = anterior.aead
+	}
+	return c, nil
 }
 
 // Disponible dice si este despliegue puede guardar secretos. Es lo que
@@ -112,6 +145,10 @@ func (c *Cifrador) Disponible() bool { return c != nil }
 // volcado que dos máquinas comparten la contraseña sin necesidad de
 // descifrar nada.
 func (c *Cifrador) Cifrar(texto string) (string, error) {
+	return c.CifrarConContexto(texto, "")
+}
+
+func (c *Cifrador) CifrarConContexto(texto, contexto string) (string, error) {
 	if !c.Disponible() {
 		return "", ErrSinClave
 	}
@@ -121,14 +158,50 @@ func (c *Cifrador) Cifrar(texto string) (string, error) {
 	}
 	// Seal agrega el resultado atrás del nonce, así queda todo en un solo
 	// valor y no hay que guardar dos columnas que podrían separarse.
-	sellado := c.aead.Seal(nonce, nonce, []byte(texto), nil)
-	return base64.StdEncoding.EncodeToString(sellado), nil
+	prefijo := "gcm1:" + c.id + ":"
+	if contexto != "" {
+		prefijo = "gcm2:" + c.id + ":"
+	}
+	sellado := c.aead.Seal(nonce, nonce, []byte(texto), []byte(prefijo+contexto))
+	return prefijo + base64.StdEncoding.EncodeToString(sellado), nil
 }
 
 // Descifrar recupera el texto original de lo que devolvió Cifrar.
 func (c *Cifrador) Descifrar(guardado string) (string, error) {
+	return c.DescifrarConContexto(guardado, "")
+}
+
+func (c *Cifrador) DescifrarConContexto(guardado, contexto string) (string, error) {
 	if !c.Disponible() {
 		return "", ErrSinClave
+	}
+	var aad []byte
+	claves := []cipher.AEAD{c.aead}
+	if strings.HasPrefix(guardado, "gcm") {
+		partes := strings.SplitN(guardado, ":", 3)
+		if len(partes) != 3 || (partes[0] != "gcm1" && partes[0] != "gcm2") {
+			return "", ErrNoSePudoDescifrar
+		}
+		clave, ok := c.claves[partes[1]]
+		if !ok {
+			return "", ErrNoSePudoDescifrar
+		}
+		if partes[0] == "gcm2" && contexto == "" {
+			return "", ErrNoSePudoDescifrar
+		}
+		if partes[0] == "gcm1" {
+			contexto = ""
+		}
+		aad = []byte(partes[0] + ":" + partes[1] + ":" + contexto)
+		guardado = partes[2]
+		claves = []cipher.AEAD{clave}
+	} else {
+		// Lectura de backups/datos del formato anterior sin versión ni AAD.
+		for id, clave := range c.claves {
+			if id != c.id {
+				claves = append(claves, clave)
+			}
+		}
 	}
 	crudo, err := base64.StdEncoding.DecodeString(guardado)
 	if err != nil {
@@ -138,9 +211,22 @@ func (c *Cifrador) Descifrar(guardado string) (string, error) {
 	if len(crudo) < n {
 		return "", ErrNoSePudoDescifrar
 	}
-	claro, err := c.aead.Open(nil, crudo[:n], crudo[n:], nil)
-	if err != nil {
-		return "", ErrNoSePudoDescifrar
+	for _, clave := range claves {
+		claro, err := clave.Open(nil, crudo[:n], crudo[n:], aad)
+		if err == nil {
+			return string(claro), nil
+		}
 	}
-	return string(claro), nil
+	return "", ErrNoSePudoDescifrar
+}
+
+func (c *Cifrador) Vigente(guardado string, contextual bool) bool {
+	if !c.Disponible() {
+		return false
+	}
+	version := "gcm1:"
+	if contextual {
+		version = "gcm2:"
+	}
+	return strings.HasPrefix(guardado, version+c.id+":")
 }

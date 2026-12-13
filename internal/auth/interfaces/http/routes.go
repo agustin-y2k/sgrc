@@ -40,6 +40,11 @@ func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 
 	// Requieren estar autenticado, cualquier rol.
 	conPasswordVencida := aut.RequeridaPermitiendoPasswordVencida()
+	if h.sesiones != nil {
+		auth.Post("/logout", conPasswordVencida, h.Logout)
+		auth.Get("/sesiones", conPasswordVencida, h.ListarSesiones)
+		auth.Delete("/sesiones/:id", conPasswordVencida, h.RevocarSesion)
+	}
 
 	auth.Post("/cambiar-password", conPasswordVencida, h.CambiarPassword)
 

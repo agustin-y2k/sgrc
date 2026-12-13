@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { cursoDe, etiquetaDeCurso } from "@/features/academico/types"
 import { useAuth } from "@/features/auth/AuthContext"
 import { FotoDePerfil } from "@/features/perfil/FotoDePerfil"
+import { MisSesiones } from "@/features/perfil/MisSesiones"
 import { MisDatos } from "@/features/perfil/MisDatos"
 import { PedirMateria } from "@/features/perfil/PedirMateria"
 import * as perfilApi from "@/features/perfil/api"
@@ -62,6 +63,8 @@ export function PerfilPage() {
           <MisDatos usuario={user} />
         </CardContent>
       </Card>
+
+      <MisSesiones />
 
       <Card>
         <CardHeader>
