@@ -26,3 +26,24 @@ export function listarAuditoria(filtro: FiltroDeAuditoria, pagina: number) {
 export function opcionesDeAuditoria() {
   return apiFetch<OpcionesDeAuditoria>("/api/auditoria/opciones")
 }
+
+export type SalidaDeAuditoria = {
+  estado: {
+    ultimoControl?: string
+    evidenciaPendiente: number
+    alertasPendientes: number
+    ultimaEvidenciaConfirmada?: string
+    ultimaAlertaConfirmada?: string
+  }
+  avisos: {
+    id: string
+    regla: string
+    ventana: string
+    creadoEn: string
+    confirmadoEn?: string
+  }[]
+}
+
+export function salidaDeAuditoria() {
+  return apiFetch<SalidaDeAuditoria>("/api/auditoria/salida")
+}

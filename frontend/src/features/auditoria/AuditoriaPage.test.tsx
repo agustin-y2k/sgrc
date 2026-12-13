@@ -53,6 +53,10 @@ function renderPagina() {
 describe("AuditoriaPage", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(auditoriaApi.salidaDeAuditoria).mockResolvedValue({
+      estado: { evidenciaPendiente: 0, alertasPendientes: 0 },
+      avisos: [],
+    })
     vi.mocked(auditoriaApi.opcionesDeAuditoria).mockResolvedValue({
       acciones: ["CURSO_ELIMINADO", "EQUIPO_DADO_DE_BAJA"],
       entidades: ["curso", "equipo"],
@@ -69,6 +73,29 @@ describe("AuditoriaPage", () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("muestra avisos locales sin afirmar una copia externa ni una resolución", async () => {
+    vi.mocked(auditoriaApi.salidaDeAuditoria).mockResolvedValue({
+      estado: { evidenciaPendiente: 12, alertasPendientes: 1 },
+      avisos: [
+        {
+          id: "aviso-1",
+          regla: "FALLOS_POR_ORIGEN",
+          ventana: "2026-09-11T05:00:00Z",
+          creadoEn: "2026-09-11T05:00:57Z",
+        },
+      ],
+    })
+    renderPagina()
+    const avisos = await screen.findByRole("list", {
+      name: "Últimos avisos de seguridad",
+    })
+    expect(within(avisos).getByText(/Fallos por origen/)).toBeInTheDocument()
+    expect(screen.getByText(/sin confirmación/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/La entrega de un aviso no significa que esté resuelto/)
+    ).toBeInTheDocument()
   })
 
   it("muestra quién hizo qué, sobre qué y desde dónde", async () => {
