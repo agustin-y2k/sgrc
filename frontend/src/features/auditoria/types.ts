@@ -35,9 +35,12 @@ export type RespuestaAuditoria = {
 }
 
 /** Los valores que HOY existen en el registro, para armar los selectores. */
+export type ActorDeAuditoria = { id: string; nombre: string; apellido: string }
+
 export type OpcionesDeAuditoria = {
   acciones: string[]
   entidades: string[]
+  actores: ActorDeAuditoria[]
 }
 
 export type FiltroDeAuditoria = {

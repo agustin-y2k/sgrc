@@ -9,7 +9,7 @@ import (
 
 // RegisterRoutes monta la consulta del registro bajo /api/auditoria.
 //
-// Sólo Admin, y sólo lectura: no hay ruta que escriba ni que borre. El registro
+// ADMIN y AUDITOR con MFA, y sólo lectura: no hay ruta que escriba ni que borre. El registro
 // se escribe desde internal/shared/audit, al que no se llega por HTTP.
 func RegisterRoutes(app *fiber.App, h *Handler, aut middleware.Autenticacion) {
 	auditoria := app.Group("/api/auditoria")

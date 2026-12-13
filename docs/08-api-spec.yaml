@@ -2830,7 +2830,7 @@ paths:
   /api/auditoria/:
     get:
       tags: [auditoria]
-      summary: Consultar el registro de auditoría (Admin)
+      summary: Consultar el registro de auditoría (ADMIN y AUDITOR con MFA)
       description: |
         Quién hizo qué acción sensible, sobre qué entidad, cuándo y desde qué
         dirección. De lo más nuevo a lo más viejo, paginado.
@@ -2851,6 +2851,7 @@ paths:
         `licencia_software`. El catálogo ofrece sólo el nombre actual. Cada
         entrada conserva su entidad original; el historial no se reescribe.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      x-roles: [ADMIN, AUDITOR]
       parameters:
         - { in: query, name: accion, schema: { type: string }, example: "CURSO_ELIMINADO", description: "Coincidencia exacta. Los valores en uso salen de /opciones." }
         - { in: query, name: entidad, schema: { type: string }, example: "curso" }
@@ -2862,7 +2863,7 @@ paths:
         - $ref: '#/components/parameters/pageSize'
       responses:
         "200":
-          description: "Respuesta correcta: Consultar el registro de auditoría (Admin)"
+          description: "Respuesta correcta: Consultar el registro de auditoría (ADMIN y AUDITOR con MFA)"
           content:
             application/json:
               schema:
@@ -2877,7 +2878,7 @@ paths:
             Una fecha con formato distinto de AAAA-MM-DD, un rango invertido, un
             rango de más de 366 días, un UUID mal formado, o un tamaño de página
             fuera de 1-200.
-        "403": { description: "No es Admin" }
+        "403": { description: "Sin permiso de auditoría o MFA" }
 
   /api/auditoria/salida:
     get:
@@ -2926,19 +2927,22 @@ paths:
   /api/auditoria/opciones:
     get:
       tags: [auditoria]
-      summary: Valores en uso para los filtros del registro (Admin)
+      summary: Valores en uso para los filtros del registro (ADMIN y AUDITOR con MFA)
       description: |
-        Qué acciones y qué entidades existen HOY en el registro, para armar los
+        Qué acciones, entidades y actores existen HOY en el registro, para armar los
         selectores con eso y no con el catálogo completo: ofrecer treinta
         acciones de las que la mitad nunca ocurrió en esta instalación convierte
         el filtro en una lista de callejones sin salida.
 
-        Con el registro vacío devuelve dos listas vacías, nunca nulas.
+        Los actores incluyen sólo ID, nombre y apellido de identidades registradas,
+        sin permisos, contacto o cuentas sin actividad auditada. Se conservan los
+        IDs de cuentas eliminadas y el actor de sistema sin inventar nombres.
+        Con el registro vacío devuelve listas vacías, nunca nulas.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
-      x-roles: [ADMIN]
+      x-roles: [ADMIN, AUDITOR]
       responses:
         "200":
-          description: "Respuesta correcta: Valores en uso para los filtros del registro (Admin)"
+          description: "Respuesta correcta: Valores en uso para los filtros del registro (ADMIN y AUDITOR con MFA)"
           content:
             application/json:
               schema:
@@ -2946,7 +2950,16 @@ paths:
                 properties:
                   acciones: { type: array, items: { type: string } }
                   entidades: { type: array, items: { type: string } }
-        "403": { description: "No es Admin" }
+                  actores:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, nombre, apellido]
+                      properties:
+                        id: { type: string, format: uuid }
+                        nombre: { type: string }
+                        apellido: { type: string }
+        "403": { description: "Sin permiso de auditoría o MFA" }
 
   /api/carros:
     get:

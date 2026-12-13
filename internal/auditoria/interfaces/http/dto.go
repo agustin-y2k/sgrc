@@ -27,7 +27,7 @@ type entradaResponse struct {
 	EntidadNombre string            `json:"entidadNombre,omitempty"`
 	Referencias   map[string]string `json:"referencias,omitempty"`
 	Detalle       json.RawMessage   `json:"detalle,omitempty"`
-	// IPOrigen sólo lo ve un Admin, que es el único que llega a este endpoint.
+	// IPOrigen pertenece al registro local autorizado para ADMIN y AUDITOR.
 	IPOrigen string    `json:"ipOrigen,omitempty"`
 	CreadoEn time.Time `json:"creadoEn"`
 }
@@ -48,6 +48,13 @@ func toEntradaResponse(e domain.Entrada) entradaResponse {
 // opcionesResponse son los valores que HOY existen en el registro, para armar
 // los selectores de la pantalla.
 type opcionesResponse struct {
-	Acciones  []string `json:"acciones"`
-	Entidades []string `json:"entidades"`
+	Acciones  []string        `json:"acciones"`
+	Entidades []string        `json:"entidades"`
+	Actores   []actorResponse `json:"actores"`
+}
+
+type actorResponse struct {
+	ID       string `json:"id"`
+	Nombre   string `json:"nombre"`
+	Apellido string `json:"apellido"`
 }

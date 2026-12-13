@@ -220,7 +220,9 @@ function valorLegible(
   return value || "Sin asignar"
 }
 
-export function actorLegible(entrada: EntradaDeAuditoria): string {
+export function actorLegible(
+  entrada: Pick<EntradaDeAuditoria, "actorId" | "actorNombre">
+): string {
   if (entrada.actorId === "00000000-0000-0000-0000-000000000000")
     return "Sin usuario identificado"
   return entrada.actorNombre || "Una cuenta que después se eliminó"

@@ -95,6 +95,15 @@ test.describe("perfiles y passkeys contra el backend real", () => {
       const contexto = await browser.newContext({ baseURL: new URL(page.url()).origin })
       try {
         const limitada = await contexto.newPage()
+        const consultasAdministrativas: string[] = []
+        limitada.on("request", (r) => {
+          if (
+            r.method() === "GET" &&
+            /^\/api\/auth\/usuarios\/?$/.test(new URL(r.url()).pathname)
+          ) {
+            consultasAdministrativas.push(r.url())
+          }
+        })
         await login(limitada, usuario.email, process.env.E2E_DOCENTE_PASSWORD!)
         await expect(limitada).toHaveURL(
           usuario.rol === "OPERADOR" ? /\/admin\/entregas/ : /\/admin\/auditoria/
@@ -147,6 +156,33 @@ test.describe("perfiles y passkeys contra el backend real", () => {
           ).toHaveCount(0)
         } else {
           expect((await limitada.request.get("/api/auditoria")).status()).toBe(200)
+          await expect(limitada.getByLabel("Quién")).toBeEnabled()
+          await expect(limitada.getByText(/No pudimos consultar/)).toHaveCount(0)
+          const filtrado = limitada.waitForResponse((r) => {
+            const u = new URL(r.url())
+            return (
+              u.pathname.replace(/\/$/, "") === "/api/auditoria" &&
+              u.searchParams.get("usuarioId") === usuario.id
+            )
+          })
+          await limitada.getByLabel("Quién").selectOption(usuario.id)
+          const respuestaFiltrada = await filtrado
+          expect(respuestaFiltrada.status()).toBe(200)
+          const entradas = (await respuestaFiltrada.json()).data
+          expect(entradas.length).toBeGreaterThan(0)
+          expect(
+            entradas.every((e: { actorId: string }) => e.actorId === usuario.id)
+          ).toBe(true)
+          expect(consultasAdministrativas).toHaveLength(0)
+          const opciones = await (
+            await limitada.request.get("/api/auditoria/opciones")
+          ).json()
+          expect(
+            opciones.actores.every(
+              (a: Record<string, unknown>) =>
+                Object.keys(a).sort().join(",") === "apellido,id,nombre"
+            )
+          ).toBe(true)
           expect(
             (
               await api(limitada, "POST", "/api/prestamos", {

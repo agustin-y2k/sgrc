@@ -492,3 +492,13 @@ variable adicional de control para detectar herencia de archivos completos. Las
 aserciones informan nombres de variables, sin imprimir valores ni leer archivos
 privados. El cambio de entorno se aplica al recrear contenedores; reiniciarlos
 conserva su entorno anterior.
+
+### Identidades para filtrar auditoría
+
+El catálogo de `/api/auditoria/opciones` incluye sólo ID, nombre y apellido de
+los actores presentes en registros visibles, con el permiso `auditoria.leer`.
+La pantalla utiliza ese catálogo para ADMIN y AUDITOR; no consulta el listado
+administrativo de usuarios. Las cuentas sin actividad no se enumeran. Los IDs
+de cuentas eliminadas y el actor de sistema siguen disponibles sin inventar
+identidades. Esto conserva el filtro por persona sin ampliar los permisos de
+AUDITOR ni exponer roles, emails o estado de otras cuentas.

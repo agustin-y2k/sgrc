@@ -25,6 +25,14 @@ var (
 	ErrRangoLargo     = fmt.Errorf("el rango no puede abarcar más de %d días", MaxDiasDeRango)
 )
 
+// Actor conserva únicamente la identidad necesaria para filtrar el registro.
+// No expone el perfil administrativo ni datos de contacto de la cuenta.
+type Actor struct {
+	ID       string
+	Nombre   string
+	Apellido string
+}
+
 // Entrada es una fila del registro, lista para mostrar.
 //
 // Lo que la distingue de audit.Entrada (la de escritura) es que trae resuelto
