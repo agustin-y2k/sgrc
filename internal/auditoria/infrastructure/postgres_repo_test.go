@@ -71,7 +71,10 @@ func crearUsuario(t *testing.T, pool *pgxpool.Pool, nombre, apellido string) str
 	if err != nil {
 		t.Fatalf("insertando usuario: %v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `DELETE FROM audit_log WHERE accion='CAMBIO_TRANSACCIONAL'`); err != nil {
+	if _, err := pool.Exec(context.Background(), `WITH entregas AS (
+ DELETE FROM auditoria_envio e USING audit_log a
+ WHERE a.id=e.evento_id AND a.accion='CAMBIO_TRANSACCIONAL' RETURNING e.evento_id
+) DELETE FROM audit_log WHERE id IN (SELECT evento_id FROM entregas)`); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -213,7 +216,10 @@ func TestListar_LaEntradaSobreviveALaCuentaEliminada(t *testing.T) {
 		t.Fatalf("eliminando la cuenta: %v", err)
 	}
 
-	if _, err := pool.Exec(ctx, `DELETE FROM audit_log WHERE accion='CAMBIO_TRANSACCIONAL'`); err != nil {
+	if _, err := pool.Exec(ctx, `WITH entregas AS (
+ DELETE FROM auditoria_envio e USING audit_log a
+ WHERE a.id=e.evento_id AND a.accion='CAMBIO_TRANSACCIONAL' RETURNING e.evento_id
+) DELETE FROM audit_log WHERE id IN (SELECT evento_id FROM entregas)`); err != nil {
 		t.Fatal(err)
 	}
 	entradas, total, err := repo.Listar(ctx, domain.Filtro{}, paginacion.PorDefecto())
