@@ -1,6 +1,7 @@
 package http
 
 import (
+	evidencia "github.com/agustin-y2k/sgrc/internal/evidencia/application"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -11,7 +12,8 @@ import (
 )
 
 type Handler struct {
-	svc *application.Service
+	svc    *application.Service
+	salida evidencia.Consulta
 }
 
 func NewHandler(svc *application.Service) *Handler {
@@ -72,4 +74,21 @@ func (h *Handler) Opciones(c *fiber.Ctx) error {
 		return mapearError(err)
 	}
 	return c.JSON(opcionesResponse{Acciones: opciones.Acciones, Entidades: opciones.Entidades})
+}
+
+func (h *Handler) ConSalida(salida evidencia.Consulta) *Handler { h.salida = salida; return h }
+
+func (h *Handler) Salida(c *fiber.Ctx) error {
+	if h.salida == nil {
+		return fiber.NewError(503, "estado de auditoría no disponible")
+	}
+	estado, err := h.salida.Estado(c.UserContext())
+	if err != nil {
+		return fiber.NewError(503, "no se pudo consultar el estado de auditoría")
+	}
+	avisos, err := h.salida.AvisosRecientes(c.UserContext())
+	if err != nil {
+		return fiber.NewError(503, "no se pudieron consultar los avisos de seguridad")
+	}
+	return c.JSON(fiber.Map{"estado": estado, "avisos": avisos})
 }

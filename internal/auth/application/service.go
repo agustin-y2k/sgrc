@@ -14,12 +14,14 @@ import (
 	"time"
 
 	"github.com/agustin-y2k/sgrc/internal/auth/domain"
+	"github.com/agustin-y2k/sgrc/internal/shared/audit"
 	"github.com/agustin-y2k/sgrc/internal/shared/eventbus"
 	"github.com/agustin-y2k/sgrc/internal/shared/paginacion"
 )
 
 // Service implementa los casos de uso de auth.
 type Service struct {
+	auditor            audit.Auditor
 	repo               Repo
 	bus                eventbus.EventBus
 	hash               HashFunc
@@ -47,6 +49,11 @@ type Service struct {
 	// inexistente. Ver consumirTiempoDeVerificacion.
 	hashDeDescarteUnaVez sync.Once
 	hashDeDescarte       string
+}
+
+func (s *Service) ConAuditor(auditor audit.Auditor) *Service {
+	s.auditor = auditor
+	return s
 }
 
 // NewService construye el Service con todas sus dependencias.

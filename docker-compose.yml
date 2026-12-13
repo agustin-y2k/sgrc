@@ -50,6 +50,7 @@ services:
       POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
 
       JWT_SECRET: ${JWT_SECRET:-}
+      AUDIT_CORRELATION_SECRET: ${AUDIT_CORRELATION_SECRET:-}
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-}
       JWT_REMEMBER_TTL: ${JWT_REMEMBER_TTL:-}
       OUTBOX_SECRET: ${OUTBOX_SECRET:-}
@@ -122,10 +123,48 @@ services:
       POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
       DB_OWNER_ROLE: ${DB_OWNER_ROLE:-sgrc_owner}
       DB_APP_USER: ${DB_APP_USER:-sgrc_runtime}
+      DB_AUDIT_USER: ${DB_AUDIT_USER:-}
     depends_on:
       postgres:
         condition: service_healthy
     networks: [sgrc-net]
+
+  # Análisis local gratuito. Cada destino externo se configura por separado.
+  audit-worker:
+    image: sgrc-app:${SGRC_IMAGE_TAG:-local}
+    build: .
+    profiles: [auditoria]
+    command: ["audit-worker"]
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    environment:
+      GOMEMLIMIT: 96MiB
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-}
+      POSTGRES_USER: ${DB_AUDIT_USER:-}
+      POSTGRES_PASSWORD: ${DB_AUDIT_PASSWORD:-}
+      DATABASE_URL: ${AUDIT_DATABASE_URL:-}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
+      POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
+      AUDIT_INSTANCE_ID: ${AUDIT_INSTANCE_ID:-}
+      AUDIT_EXPORT_URL: ${AUDIT_EXPORT_URL:-}
+      AUDIT_EXPORT_TOKEN: ${AUDIT_EXPORT_TOKEN:-}
+      AUDIT_ALERT_URL: ${AUDIT_ALERT_URL:-}
+      AUDIT_ALERT_TOKEN: ${AUDIT_ALERT_TOKEN:-}
+      AUDIT_FAILURES_PER_ORIGIN: ${AUDIT_FAILURES_PER_ORIGIN:-10}
+      AUDIT_FAILURES_PER_SUBJECT: ${AUDIT_FAILURES_PER_SUBJECT:-5}
+      AUDIT_SECRET_REVEALS: ${AUDIT_SECRET_REVEALS:-10}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [sgrc-net]
+    labels: *etiquetas-sgrc
 
   bootstrap-admin:
     image: sgrc-app:${SGRC_IMAGE_TAG:-local}
@@ -177,6 +216,8 @@ services:
       DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:-}
       DB_APP_USER: ${DB_APP_USER:-sgrc_runtime}
       DB_APP_PASSWORD: ${DB_APP_PASSWORD:-}
+      DB_AUDIT_USER: ${DB_AUDIT_USER:-}
+      DB_AUDIT_PASSWORD: ${DB_AUDIT_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy

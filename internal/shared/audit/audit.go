@@ -90,6 +90,8 @@ const (
 
 // Entrada es una fila de audit_log (ver migrations/001_esquema_inicial.sql).
 type Entrada struct {
+	Categoria string
+	Resultado string
 	UsuarioID string
 	Accion    string
 	Entidad   string

@@ -63,6 +63,11 @@ func migrarConRoles(ctx context.Context, dsn, propietario, aplicacion string) er
 			return err
 		}
 	}
+	if auditoria := os.Getenv("DB_AUDIT_USER"); auditoria != "" {
+		if err := permisosDeAuditoria(ctx, db, auditoria, aplicacion); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -80,6 +85,7 @@ func permisosDeEjecucion(ctx context.Context, db *sql.DB, aplicacion string) err
 		"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO " + rol,
 		"REVOKE INSERT, UPDATE, DELETE ON public.goose_db_version FROM " + rol,
 		"REVOKE UPDATE, DELETE ON public.audit_log FROM " + rol,
+		"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.auditoria_envio, public.auditoria_aviso, public.auditoria_salida_estado FROM " + rol,
 		"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO " + rol,
 		"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC",
 		"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC",

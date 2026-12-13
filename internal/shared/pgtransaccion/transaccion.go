@@ -104,6 +104,15 @@ func Ejecutar(ctx context.Context, pool *pgxpool.Pool, fn func(context.Context) 
 	}
 	return err
 }
+
+// EjecutarUnaVez se usa en límites que consumen la petición al ejecutarse.
+// Un handler HTTP no se puede repetir como si fuera un callback de dominio.
+func EjecutarUnaVez(ctx context.Context, pool *pgxpool.Pool, fn func(context.Context) error) error {
+	if DeContexto(ctx) != nil {
+		return fn(ctx)
+	}
+	return ejecutarUnaVez(ctx, pool, fn)
+}
 func ejecutarUnaVez(ctx context.Context, pool *pgxpool.Pool, fn func(context.Context) error) error {
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {

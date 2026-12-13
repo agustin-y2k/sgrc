@@ -13,6 +13,7 @@ import (
 	"github.com/agustin-y2k/sgrc/internal/shared/audit"
 	"github.com/agustin-y2k/sgrc/internal/shared/middleware"
 	"github.com/agustin-y2k/sgrc/internal/shared/paginacion"
+	"github.com/agustin-y2k/sgrc/internal/shared/pgtransaccion"
 	"github.com/agustin-y2k/sgrc/internal/shared/respuesta"
 )
 
@@ -25,8 +26,7 @@ func NewHandler(svc *application.Service, auditor audit.Auditor) *Handler {
 	return &Handler{svc: svc, auditor: auditor}
 }
 
-// auditar registra una entrada de auditoría sin abortar la respuesta HTTP
-// si falla (ver internal/auth/interfaces/http.Handler.auditar).
+// auditar participa de la unidad de trabajo HTTP: un fallo impide el commit.
 func (h *Handler) auditar(c *fiber.Ctx, actorID, accion, entidad string, entidadID *string, detalle map[string]any) {
 	if err := h.auditor.Registrar(c.UserContext(), audit.Entrada{
 		UsuarioID: actorID,
@@ -36,7 +36,8 @@ func (h *Handler) auditar(c *fiber.Ctx, actorID, accion, entidad string, entidad
 		Detalle:   detalle,
 		IPOrigen:  middleware.IPCliente(c),
 	}); err != nil {
-		log.Printf("auditoría: no se pudo registrar %s sobre %s: %v", accion, entidad, err)
+		pgtransaccion.Rechazar(c.UserContext(), err)
+		log.Printf("auditoría: no se pudo registrar %s sobre %s", accion, entidad)
 	}
 }
 

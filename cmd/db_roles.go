@@ -25,6 +25,7 @@ import (
 type rolesDB struct {
 	Propietario, Migrador, Aplicacion    string
 	PasswordMigrador, PasswordAplicacion string
+	Auditoria, PasswordAuditoria         string
 }
 
 func rolesDesdeEntorno() rolesDB {
@@ -32,13 +33,18 @@ func rolesDesdeEntorno() rolesDB {
 		Propietario: os.Getenv("DB_OWNER_ROLE"), Migrador: os.Getenv("DB_MIGRATOR_USER"),
 		Aplicacion: os.Getenv("DB_APP_USER"), PasswordMigrador: os.Getenv("DB_MIGRATOR_PASSWORD"),
 		PasswordAplicacion: os.Getenv("DB_APP_PASSWORD"),
+		Auditoria:          os.Getenv("DB_AUDIT_USER"), PasswordAuditoria: os.Getenv("DB_AUDIT_PASSWORD"),
 	}
 }
 
 func (r rolesDB) validar(admin string) error {
 	identificador := regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 	vistos := map[string]bool{admin: true, "public": true, "postgres": true}
-	for _, nombre := range []string{r.Propietario, r.Migrador, r.Aplicacion} {
+	nombres := []string{r.Propietario, r.Migrador, r.Aplicacion}
+	if r.Auditoria != "" || r.PasswordAuditoria != "" {
+		nombres = append(nombres, r.Auditoria)
+	}
+	for _, nombre := range nombres {
 		if !identificador.MatchString(nombre) || vistos[nombre] || strings.HasPrefix(nombre, "pg_") {
 			return errors.New("configurar DB_OWNER_ROLE, DB_MIGRATOR_USER y DB_APP_USER con nombres propios, distintos entre sí y del administrador")
 		}
@@ -51,6 +57,10 @@ func (r rolesDB) validar(admin string) error {
 	}
 	if r.PasswordMigrador == r.PasswordAplicacion {
 		return errors.New("las contraseñas de migración y ejecución deben ser diferentes")
+	}
+	if r.Auditoria != "" && (len(r.PasswordAuditoria) < 32 || strings.Contains(strings.ToLower(r.PasswordAuditoria), "cambiar") ||
+		r.PasswordAuditoria == r.PasswordMigrador || r.PasswordAuditoria == r.PasswordAplicacion) {
+		return errors.New("DB_AUDIT_PASSWORD necesita una clave aleatoria propia y distinta de al menos 32 bytes")
 	}
 	return nil
 }
@@ -94,7 +104,11 @@ func aprovisionarRoles(ctx context.Context, c *pgx.Conn, r rolesDB) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	for _, nombre := range []string{r.Propietario, r.Migrador, r.Aplicacion} {
+	nombres := []string{r.Propietario, r.Migrador, r.Aplicacion}
+	if r.Auditoria != "" {
+		nombres = append(nombres, r.Auditoria)
+	}
+	for _, nombre := range nombres {
 		var existe, elevado bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=$1), EXISTS(SELECT 1 FROM pg_roles WHERE rolname=$1 AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls))`, nombre).Scan(&existe, &elevado); err != nil {
 			return err
@@ -130,6 +144,9 @@ func aprovisionarRoles(ctx context.Context, c *pgx.Conn, r rolesDB) error {
 		if nombre == r.Migrador {
 			password = r.PasswordMigrador
 		}
+		if nombre == r.Auditoria {
+			password = r.PasswordAuditoria
+		}
 		verificador, err := passwordSCRAM(password)
 		if err != nil {
 			return err
@@ -150,6 +167,11 @@ func aprovisionarRoles(ctx context.Context, c *pgx.Conn, r rolesDB) error {
 		"REVOKE CREATE, TEMPORARY ON DATABASE " + pgx.Identifier{base}.Sanitize() + " FROM PUBLIC",
 	} {
 		if _, err := tx.Exec(ctx, sql); err != nil {
+			return err
+		}
+	}
+	if r.Auditoria != "" {
+		if _, err := tx.Exec(ctx, "GRANT CONNECT ON DATABASE "+pgx.Identifier{base}.Sanitize()+" TO "+pgx.Identifier{r.Auditoria}.Sanitize()); err != nil {
 			return err
 		}
 	}
@@ -288,6 +310,13 @@ func verificarRolDeEjecucion(ctx context.Context, pool *pgxpool.Pool) error {
 	 OR EXISTS(SELECT 1 FROM pg_database d WHERE d.datname=current_database() AND d.datdba=r.oid)
 	 OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relowner=r.oid)
 	 OR has_table_privilege(current_user,'public.audit_log','UPDATE,DELETE,TRUNCATE')
+	 OR has_any_column_privilege(current_user,'public.audit_log','UPDATE')
+	 OR has_table_privilege(current_user,'public.auditoria_envio','INSERT,UPDATE,DELETE,TRUNCATE')
+	 OR has_any_column_privilege(current_user,'public.auditoria_envio','INSERT,UPDATE')
+	 OR has_table_privilege(current_user,'public.auditoria_aviso','INSERT,UPDATE,DELETE,TRUNCATE')
+	 OR has_any_column_privilege(current_user,'public.auditoria_aviso','INSERT,UPDATE')
+	 OR has_table_privilege(current_user,'public.auditoria_salida_estado','INSERT,UPDATE,DELETE,TRUNCATE')
+	 OR has_any_column_privilege(current_user,'public.auditoria_salida_estado','INSERT,UPDATE')
 	 OR has_table_privilege(current_user,'public.goose_db_version','INSERT,UPDATE,DELETE,TRUNCATE')
 	 FROM pg_roles r WHERE r.rolname=current_user`).Scan(&inseguro)
 	if err != nil {

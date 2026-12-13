@@ -13,7 +13,7 @@ export function configurarBaseAislada(datos, imagen) {
     POSTGRES_SSLMODE: "disable",
   }
   const { SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD, ...runtime } = datos
-  Object.assign(runtime, conexion, { POSTGRES_USER: app, POSTGRES_PASSWORD: passwordApp })
+  Object.assign(runtime, conexion, { POSTGRES_USER: app, POSTGRES_PASSWORD: passwordApp, AUDIT_CORRELATION_SECRET: randomBytes(32).toString("hex") })
   return {
     runtime,
     pasos: {

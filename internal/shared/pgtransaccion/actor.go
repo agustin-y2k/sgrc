@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 
+	"github.com/agustin-y2k/sgrc/internal/shared/trazabilidad"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -21,6 +23,10 @@ func ConActor(ctx context.Context, usuario, ip string) context.Context {
 
 func prepararActor(ctx context.Context, tx pgx.Tx) error {
 	a, _ := ctx.Value(claveActor{}).(actor)
-	_, err := tx.Exec(ctx, `SELECT set_config('sgrc.actor', $1, true), set_config('sgrc.ip', $2, true)`, a.usuario, a.ip)
+	datos := trazabilidad.De(ctx)
+	_, err := tx.Exec(ctx, `SELECT set_config('sgrc.actor', $1, true), set_config('sgrc.ip', $2, true),
+ set_config('sgrc.solicitud', $3, true),set_config('sgrc.sesion', $4, true),
+ set_config('sgrc.origen_ref', $5, true),set_config('sgrc.sujeto_ref', $6, true)`,
+		a.usuario, a.ip, datos.SolicitudID, datos.SesionID, datos.OrigenRef, datos.SujetoRef)
 	return err
 }

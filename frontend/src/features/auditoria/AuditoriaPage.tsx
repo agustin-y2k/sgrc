@@ -45,6 +45,12 @@ export function AuditoriaPage() {
   const [actorElegido, setActorElegido] = useState<EntradaDeAuditoria>()
   const errorFechas = errorRangoFechas(filtro.desde, filtro.hasta, 366)
 
+  const salida = useQuery({
+    queryKey: ["auditoria-salida"],
+    queryFn: auditoriaApi.salidaDeAuditoria,
+    refetchInterval: 30_000,
+  })
+
   const consultaOpciones = useQuery({
     queryKey: ["auditoria-opciones"],
     queryFn: auditoriaApi.opcionesDeAuditoria,
@@ -100,6 +106,45 @@ export function AuditoriaPage() {
         titulo="Registro de auditoría"
         descripcion="Consultá quién cambió un equipo, una reserva o una cuenta y cuándo ocurrió. Este historial ayuda a investigar errores y revisar el uso de los permisos; no se puede editar ni borrar."
       />
+
+      <Card className="mb-4">
+        <CardContent>
+          <h2 className="mb-2 font-semibold">Avisos de seguridad</h2>
+          {salida.isPending && <p>Cargando avisos…</p>}
+          {salida.error && (
+            <ErrorDeConsulta
+              mensaje="No pudimos consultar los avisos de seguridad."
+              reintentando={salida.isFetching}
+              onReintentar={() => void salida.refetch()}
+            />
+          )}
+          {salida.data && (
+            <>
+              <p className="text-muted-foreground mb-2 text-sm">
+                Última confirmación de copia externa:{" "}
+                {salida.data.estado.ultimaEvidenciaConfirmada
+                  ? formatearFechaYHora(salida.data.estado.ultimaEvidenciaConfirmada)
+                  : "sin confirmación"}
+                . La entrega de un aviso no significa que esté resuelto.
+              </p>
+              {salida.data.avisos.length === 0 ? (
+                <p>No hay avisos registrados.</p>
+              ) : (
+                <ul
+                  className="grid gap-1 text-sm"
+                  aria-label="Últimos avisos de seguridad"
+                >
+                  {salida.data.avisos.map((aviso) => (
+                    <li key={aviso.id}>
+                      {accionLegible(aviso.regla)} · {formatearFechaYHora(aviso.creadoEn)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       <p className="text-muted-foreground mb-4 text-sm">
         Una acción y los cambios que produjo pueden aparecer en entradas separadas. Los

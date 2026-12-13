@@ -524,7 +524,7 @@ func (g *GestionMFA) rotarSesion(ctx context.Context, ref application.Referencia
 func (g *GestionMFA) auditar(ctx context.Context, usuarioID, accion string, credencialID *string) error {
 	// El contexto transaccional ya lleva actor e IP verificados. No se copian
 	// desafíos, claves, nombres de dispositivos ni códigos de recuperación.
-	_, err := pgtransaccion.Con(ctx, g.pool).Exec(ctx, `INSERT INTO audit_log(usuario_id,accion,entidad,entidad_id,ip_origen)
+	_, err := pgtransaccion.Con(ctx, g.pool).Exec(ctx, `INSERT INTO public.audit_log(usuario_id,accion,entidad,entidad_id,ip_origen)
  VALUES($1,$2,'mfa',$3,NULLIF(current_setting('sgrc.ip',true),'')::inet)`, usuarioID, accion, credencialID)
 	return err
 }

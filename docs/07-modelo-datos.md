@@ -2300,3 +2300,15 @@ La identidad es inmutable y las operaciones nuevas no admiten agregar miembros
 por API. Una transacción cancela las confirmadas y conserva los demás estados;
 no necesita una tabla o migración adicional. Los bloqueos históricos mantienen
 una identidad por fila y no se agrupan por coincidencias de atributos.
+
+## Evidencia y avisos de seguridad
+
+La migración 041 extiende `audit_log` con categoría, resultado, solicitud,
+sesión pública y referencias HMAC. `auditoria_envio` contiene un payload
+minimizado e inalterable para la API/analizador, secuencia de diagnóstico,
+marca de evaluación local y metadatos de lease/reintento/recepción externos.
+Su PK/FK `evento_id` referencia el registro original e impide borrarlo sin
+conciliar la entrega. `auditoria_aviso` deduplica por regla, agrupación y
+ventana; `auditoria_salida_estado` conserva el último recibo por salida.
+La evaluación local no confirma una entrega externa. Véase [el procedimiento
+de auditoría](21-auditoria-y-evidencia.md) para permisos, privacidad y retención.
