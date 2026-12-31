@@ -67,7 +67,7 @@ jobs:
       # línea mayor de la herramienta, así que "la última" puede romper la
       # configuración en una corrida donde nadie tocó el repo. Subir de v1 a
       # v2 fue cambiar las dos cosas en el mismo commit, y así hay que seguir.
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           # La misma que se verificó en local sobre este código: v2.12.2.
           version: v2.12.2
